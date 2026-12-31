@@ -27,7 +27,7 @@ class Verdict:
     @property
     def remarks(self) -> list:
         """True as far as they go, but too small to call the run failed."""
-        return [] if self.failed else [f for f in self.others if f.weight is not None]
+        return [f for f in self.others if f.weight is not None]
 
     def as_dict(self) -> dict:
         f = self.finding

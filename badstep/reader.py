@@ -149,7 +149,7 @@ def written_out(run: Run, budget: int = 160000) -> str:
         head = f"\nSTEP {s.index + shift} [{s.kind}{' ' + s.label if s.label else ''}{' by ' + s.agent if s.agent else ''}]"
         if s.status == "ERROR":
             head += " STATUS ERROR"
-        lines.append(" ".join(head.split(" ")))
+        lines.append("\n" + " ".join(head.split()))
         for m in s.messages:
             body = text_of(m.get("content"))
             if m.get("role") in {"tool", "function"} and any(len(t) > 1 and t in body and len(body) < len(t) + 80 for t in told):
@@ -301,7 +301,13 @@ def decide(run: Run, model: Model, blame: str = "tool", threshold: float = SURE_
         again = "\n\nThe accusations listed as examined fell. Do not repeat them. Is there a different, provable mistake?" if cleared else ""
         if any(c.weight is not None for c in cleared):
             again += " Some were true but small. Only a mistake that matters more to the person who asked counts now."
-        f = accuse(run, model, task + again, tips + fell + recording, known, shift)
+        try:
+            f = accuse(run, model, task + again, tips + fell + recording, known, shift)
+        except Exception:
+            if not cleared:
+                raise
+            note = "the reader did not finish its second look, so this run needs a person"       # what was already settled stays settled
+            break
         if f is None:
             break
         if not f.quotes:
@@ -323,8 +329,8 @@ def decide(run: Run, model: Model, blame: str = "tool", threshold: float = SURE_
                 f.quotes = [(other - shift, words), *f.quotes]
         if defend and weight and f.sure >= threshold:
             f.weight, small = weighed(model, f, shift, recording)
-            if f.weight < weight:
-                f.sure, f.say = min(f.sure, threshold - .05), f"{f.say} (small: {small})" if small else f.say
+            if f.weight is not None and f.weight < weight:
+                f.say = f"{f.say} (small: {small})" if small else f.say
                 cleared.append(f)
                 continue
         if f.sure >= threshold:
@@ -339,9 +345,11 @@ def weighed(model: Model, f: Finding, shift: int, recording: str) -> tuple:
     try:
         reply = asked(model, WEIGH + LAYOUT, f"THE FINDING, step {f.step + shift}: {' '.join(f.say.split())}\n\n{recording}", "reader.weigh")
     except Unreadable:
-        return 10, ""           # nobody weighed it, so it keeps the weight the defence left it
-    votes = number(reply.get("votes"))
-    return min(votes, 10) if votes is not None else 10 if reply["failed"] else 0, " ".join(str(reply.get("why_it_may_not_matter") or "").split())
+        return None, ""           # not weighed, so the word of the defence stands
+    votes = reply.get("votes")
+    if isinstance(votes, bool) or not isinstance(votes, (int, float)) or not 0 <= votes <= 10:
+        votes = 10 if reply["failed"] else 0
+    return round(votes), " ".join(str(reply.get("why_it_may_not_matter") or "").split())
 
 
 def listed(found: list, shift: int) -> str:

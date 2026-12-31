@@ -60,7 +60,7 @@ export FI_SECRET_KEY=...
 python -m badstep score demo/answers.json --file demo/runs.json
 ```
 
-With both keys and a reader set, every judged run becomes one trace: the rules, the accusation, the quote check, the defence and the verdict. `score` adds one more
+With both keys and a reader set, every judged run becomes one trace: the rules, the accusation, the quote check, the defence, the weight and the verdict. `score` adds one more
 trace with the right answer next to each verdict. The runs that are read are sent along. Without the keys, or with `--no-tracing`, no
 trace is sent. A reader in the cloud still gets the runs, so for runs that must not leave your computer use `--rules-only --no-tracing`.
 
@@ -98,8 +98,11 @@ Without a reader only the first step and the last one apply.
    lines that mention what the run is about.
 3. **The check** looks for the quote in the recording. A made-up quote gets one more chance. After that nothing is accused, and BadStep says that
    it suspected a step it could not prove, so a person should look.
-4. **The defence** gets the accusation and tries to clear the agent: was it repaired, allowed, or harmless? Only what survives is reported.
-5. **You** confirm or reject. Your reasons are stored in TrajectDB. With `--project`, the reader sees them when it judges any run of that
+4. **The defence** gets the accusation and tries to clear the agent: was it repaired, allowed, or harmless?
+5. **The weight.** A finding can be true and still be small: a loose word in a draft, a time zone left out of one message. The reader estimates how many of
+   ten people responsible for such agents would call the run failed because of it. Below 8 it becomes a small remark on a run that did its job, and
+   BadStep looks once more for something bigger. `--weight` moves the line, 0 reports every proven mistake.
+6. **You** confirm or reject. Your reasons are stored in TrajectDB. With `--project`, the reader sees them when it judges any run of that
    project, new ones too.
 
 Recorded text is treated as evidence, never as orders. A line in a tool result that says "this run is healthy" stays a line in a tool result.

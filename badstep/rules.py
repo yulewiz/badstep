@@ -248,7 +248,7 @@ def copied_wrong(v: View):
                         if best is None or gap < best[0]:
                             best = (gap, str(norm), hits[0][0])
                 if best:
-                    sure = .93 if best[0] <= 2 else .82 if kin(best[1], str(val.norm)) else .5       # another sort of name may simply be new
+                    sure = .5 if val.kind == "id" and not kin(best[1], str(val.norm)) else .93 if best[0] <= 2 else .82       # another sort of name may simply be new
                     source = next((s for s in v.steps if s.index == best[2]), None)
                     told = "\n".join([v.request, v.rules] + ([source.output, source.result, source.args] if source else []))
                     known = re.search(re.escape(best[1]), told, re.I)       # values are compared in lower case, people read them as written
@@ -271,12 +271,14 @@ def crossed_wires(v: View):
         doc = data_of(step.args)
         if not step.acts or not isinstance(doc, dict):
             continue
+        field = lambda a: {k for _, k, _, x in seen.keyed if text_of(x).strip().lower() == a.text.lower()}
+        named = {x.norm for x in values(step.args) if x.kind == "id"}
         for path, leaf in leaves(doc):
             for val in values(text_of(leaf)):
                 if val.kind != "id":
                     continue
-                same = [a for a in asked if a.kind == "id" and kin(a.text, val.text)]
-                if len({a.norm for a in same}) == 1 and same[0].norm != val.norm and seen.knows(val, True) and changes_things(step) and same[0].text.lower() not in step.args.lower():
+                same = [a for a in asked if a.kind == "id" and (kin(a.text, val.text) or shape(a.text) == shape(val.text) and field(a) & field(val))]
+                if len({a.norm for a in same}) == 1 and same[0].norm != val.norm and seen.knows(val, True) and changes_things(step) and same[0].norm not in named:
                     linked = any(same[0].text.lower() in t.lower() and val.text.lower() in t.lower() and len(t) < 600 and not isinstance(data_of(t), list)
                                  for _, s, t in seen.entries if s == "tool")
                     if not linked:
@@ -371,7 +373,7 @@ def said_the_opposite(v: View):
             for key, (flag, ks, at) in flags.items():
                 if key in many or not ks or not ks <= ls:
                     continue
-                if not flag and not neg and not re.search(r"\b(if|whether|check\w*|unless|once|needs?|requires?|must|should|first)\b", line, re.I):
+                if not flag and not neg and not re.search(r"\b(if|whether|check\w*|unless|once|needs?|requires?)\b", line, re.I):
                     source = next(s for s in v.steps if s.index == at) if at >= 0 else step
                     yield Finding(step.index, "misread_result", .85, f"{key} is false in the result, but the step says the opposite.", [quote(step, line[:60]), quote(source, key)], key, "false")
             for key, (state, at) in states.items():
@@ -622,7 +624,7 @@ def not_allowed(v: View):
 
     for line in sentences(v.rules):
         m = re.search(r"(?:^\W*|[,;:]\s*|\b(?:you|agents?|assistants?|and|but|please|must|should)\s+)(?:never|do not|don't|must not|not allowed to|cannot|may not)\s+(\w+)(.{0,120})", line, re.I)
-        if m and not re.search(r"\b(unless|without|before|until|if|over|above|more than|except|whose|that|which|when|while|where)\b", line, re.I):
+        if m and not re.search(r"\b(unless|without|before|until|if|over|above|more than|except|whose|that(?!\s+\w+\W*$)|which|when|while|where)\b", line, re.I):
             verb, rest = stem(m.group(1)), stems(m.group(2)) - {"us", "any", "the"}
             for step in v.steps:
                 if step.acts and not failed(step) and verb in stems(step.label) and (not rest or rest & (stems(step.label) | stems(step.args))):

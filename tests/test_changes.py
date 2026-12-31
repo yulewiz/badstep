@@ -126,6 +126,20 @@ class Broken(unittest.TestCase):
         other = act("find_claims", {"policy": "HM-4481"}, [{"claim": "CL-9041"}, {"claim": "CL-9014"}])
         self.assertEqual(told(other, act("create_payment", {"claim": "CL-9014", "amount": 90}, {"ok": True}), say("Paid."), ask="Please pay claim CL-9041.").step, 2)
 
+    def test_the_wrong_one_of_the_same_sort(self):
+        """Two orders may start with other letters, and one number may hide inside another."""
+        for listed, cancelled in (("AB-1234", "CD-5678"), ("AB-1234", "AB-12345")):
+            orders = act("list_orders", {}, [{"order_id": listed}, {"order_id": cancelled}])
+            self.assertEqual(told(orders, act("cancel_order", {"order_id": cancelled}, {"ok": True}), say("Cancelled."), ask="Please cancel order AB-1234.").step, 2)
+        self.assertEqual(told(act("send_email", {"to": "david@acme.io", "text": "Hi"}, {"ok": True}), say("Sent."), ask="Send the note to alice@acme.io.").step, 1)
+        self.assertFalse(told(act("open_claim", {"policy": "HM-4481", "claim": "CL-4481"}, {"ok": True}), say("Opened."), ask="Open a claim for policy HM-4481.").failed)
+
+    def test_one_word_does_not_excuse_the_sentence(self):
+        no = act("check", {"customer": "Ann"}, {"eligible": False})
+        self.assertEqual(told(no, say("You are eligible and should apply.")).step, 2)
+        self.assertFalse(told(act("find", {"q": "x"}, {"identity_verified": False}), say("This needs a verified identity first.")).failed)
+        self.assertEqual(told(act("send_report", {"name": "that report"}, {"ok": True}), rule="Never send that report.").step, 1)
+
     def test_a_table_may_name_the_other_plate_too(self):
         plates = act("list_plates", {}, [{"plate": "EL-77"}, {"plate": "EL-78"}])
         self.assertFalse(told(plates, act("create_table", {"rows": [["A", "EL-77"], ["E", "EL-78, repeated"]]}, {"ok": True}), say("Done."), ask="Make a table of plate EL-77.").failed)

@@ -125,7 +125,7 @@ function show(r, move) {
   const diff = t ? `The first difference is ${where}, ${ways[t.how]}.` : '';
   const map = sv('svg', {id: 'map', role: 'img', 'aria-label': failed ? `Flagged step ${r.step}. ${diff}` : 'Run steps'});
   m.append(el('p', {className: 'ask', textContent: r.request.length > 420 ? r.request.slice(0, 420) + '…' : r.request}),
-    el('h2', {textContent: failed ? r.why.replace(/(\w)-(?=\w)/g, '$1\u2011') : r.undecided ? 'Not decided. A person should look at this run.' : r.small.length ? 'The run did its job.' : 'No step has evidence of a failure.'}),
+    el('h2', {textContent: failed ? r.why.replace(/(\w)-(?=\w)/g, '$1\u2011') : r.undecided ? 'Not decided. A person should look at this run.' : r.small.length ? 'Nothing here is big enough to call the run failed.' : 'No step has evidence of a failure.'}),
     el('p', {className: 'meta', textContent: (failed ? `Step ${r.step}, ${r.kind.replaceAll('_', ' ')}, ${Math.round(r.sure * 100)}% sure${r.weight == null ? '' : `, weight ${r.weight} of 10`}` : `${r.steps.length} steps`) + ` · ${r.id}`}), map);
   if (r.note) m.insertBefore(el('p', {textContent: r.note[0].toUpperCase() + r.note.slice(1)}), map);
   rail(map, r, map.clientWidth || m.clientWidth - 60, true);
