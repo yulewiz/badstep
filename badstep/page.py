@@ -21,7 +21,7 @@ def sheet(run, verdict, twin=None, part=None) -> dict:
     f = verdict.finding
     return {
         "id": run.trace_id, "request": run.opening("user") or run.trace_id, "step": verdict.step, "kind": f.kind if f else None, "why": f.say if f else None,
-        "note": verdict.note, "undecided": verdict.undecided, "weight": f.weight if f else None, "small": [{"i": o.step, "why": o.say, "weight": o.weight} for o in verdict.remarks], "sure": f.sure if f else None, "quotes": [{"i": i, "t": t} for i, t in f.quotes] if f else [],
+        "note": verdict.note, "undecided": verdict.undecided, "weight": f.weight if f else None, "small": [{"i": o.step, "why": o.say, "weight": o.weight} for o in verdict.remarks], "sure": f.sure if f else None, "wrong": f.wrong if f else "", "quotes": [{"i": i, "t": t} for i, t in f.quotes] if f else [],
         "steps": [{"i": s.index, "kind": s.kind, "label": s.label, "agent": s.agent, "args": cut(s.args), "result": cut(s.result),
                    "output": cut(s.output) if s.output != s.result else "", "error": s.status_message or ("status: ERROR" if s.status == "ERROR" else "")} for s in run.steps],
         "twin": {"id": twin.trace_id, "cut": part.step, "how": part.how, "bad": part.bad_did,

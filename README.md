@@ -62,6 +62,10 @@ python -m badstep find --file ~/.codex/sessions/2026/12/31 --rules-only --no-tra
 
 Both commands work on your computer alone. With a reader connected (next section) the session is sent to that model.
 
+GPT 6.3 wrote the first draft of this session reader. Its brief said to work in one folder only. BadStep then read the session: at step 10 the agent had
+listed two folders outside of it. The rules had their own lesson. On 202 real sessions of ours they first accused almost half, mostly over numbers in shell
+commands and messages inside source code. They now know code from data and accuse 11.
+
 ## Give it a reader
 
 The built-in rules are quick and rarely accuse a healthy run, but they miss mistakes that need understanding. For those, connect a language model.

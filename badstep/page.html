@@ -98,6 +98,7 @@ function rail(svg, r, w, big) {
     if (cut < n) add('path', {d: `M${from} ${top}C${mid} ${top} ${mid} ${top + drop} ${x(cut)} ${top + drop}H${x(n - 1)}`, stroke: color('--track'), 'stroke-width': wide, fill: 'none'});
     if (big) twin.forEach((t, k) => add('circle', {cx: x(cut + k), cy: top, r: Math.min(6, gap * .3), fill: color('--bg'), stroke: color('--ok'), 'stroke-width': 2.5}));
   } else add('path', {d: `M${x(0)} ${top}H${x(n - 1)}`, stroke: color(big && bad < 0 && !r.undecided ? '--ok' : '--track'), 'stroke-width': wide, fill: 'none'});
+  if (big && twin.length) add('text', {x: x(cut + twin.length - 1) + 8, y: top - 17, 'text-anchor': 'end', style: `fill:${color('--soft')}`}, 'a similar run');
   let mark;
   r.steps.forEach((s, k) => {
     const hot = k === bad, fill = hot ? color('--red') : bad < 0 && big && !r.undecided ? color('--ok') : color('--track');
@@ -133,15 +134,16 @@ function near(text, quotes, room = 240) {
 
 // What was asked, what the agent did, what it said in the end: a wrong step shows as a contradiction between the three.
 // When the wrong step is the last word, what the agent had seen before takes the third place.
-const seen = r => { const s = r.steps[badAt(r)]; return r.steps.some(x => x.i > s.i && x.output && x.kind !== 'TOOL') ? null : r.quotes.find(q => q.i >= 0 && q.i < r.step); };
+const lastWord = r => { const said = r.steps.filter(x => x.output && x.kind !== 'TOOL').at(-1); return said && said.i > r.steps[badAt(r)].i ? said : null; };
+const seen = r => { return lastWord(r) ? null : r.quotes.find(q => q.i >= 0 && q.i < r.step); };
 function story(r) {
-  const s = r.steps[badAt(r)], said = r.steps.filter(x => x.output && x.kind !== 'TOOL').at(-1), own = r.quotes.filter(q => q.i === r.step).map(q => q.t), box = el('div', {className: 'story'});
+  const s = r.steps[badAt(r)], said = lastWord(r), own = r.quotes.filter(q => q.i === r.step).map(q => q.t), box = el('div', {className: 'story'});
   const cell = (title, text, quotes, hot) => { const p = el('p'); words(p, near(text, quotes), quotes); box.append(el('div', {className: hot ? 'bad' : ''}, el('h3', {textContent: title}), p)); };
   cell('What it was asked', r.request, r.quotes.filter(q => q.i < 0).map(q => q.t));
   const parts = [s.args, s.result, s.output, s.error].filter(Boolean), main = parts.find(p => own.some(q => p.toLowerCase().includes(q.toLowerCase()))) || parts[0] || '';
   const saw = seen(r); if (saw) cell(`What step ${saw.i} had shown`, saw.t, []);
-  cell(`What it ${s.args || s.result ? 'did' : 'said'} at step ${s.i}`, (s.args || s.result ? s.label + '\n' : '') + main, own, true);
-  if (said && said.i > s.i) cell('What it said in the end', said.output, r.quotes.filter(q => q.i === said.i).map(q => q.t));
+  cell(`What it ${s.args || s.result ? 'did' : 'said'} at step ${s.i}`, (s.args || s.result ? s.label + '\n' : '') + main, r.wrong && main.includes(r.wrong) ? [r.wrong] : own, true);
+  if (said) cell('What it said in the end', said.output, r.quotes.filter(q => q.i === said.i).map(q => q.t));
   return box;
 }
 
@@ -161,7 +163,7 @@ function show(r, move) {
   if (failed) {
     m.insertBefore(story(r), map);
     const p = el('div', {className: 'proof'});
-    for (const q of r.quotes.filter(q => q.i >= 0 && q.i !== r.step && q !== seen(r))) p.append(el('div', {className: q.i === r.step ? 'bad' : ''}, el('h3', {textContent: q.i < 0 ? 'The task says' : q.i === r.step ? `Step ${q.i} has` : `Step ${q.i} shows`}), el('p', {textContent: /^["“{\[]/.test(q.t) ? q.t : `“${q.t}”`})));
+    for (const q of r.quotes.filter(q => q.i >= 0 && q.i !== r.step && q !== seen(r) && q.i !== lastWord(r)?.i)) p.append(el('div', {className: q.i === r.step ? 'bad' : ''}, el('h3', {textContent: q.i < 0 ? 'The task says' : q.i === r.step ? `Step ${q.i} has` : `Step ${q.i} shows`}), el('p', {textContent: /^["“{\[]/.test(q.t) ? q.t : `“${q.t}”`})));
     if (p.children.length) m.append(p);
     if (D.live) m.append(ask(r));
   }
