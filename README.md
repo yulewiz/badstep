@@ -5,6 +5,8 @@ An AI agent finished its run and the answer is wrong. Which step broke it?
 BadStep reads recorded runs from [TrajectDB](https://github.com/future-agi/trajectdb) and names the first step that went wrong. Every accusation comes with words
 copied from the recording. If the words are not there, the accusation is thrown away.
 
+![A refund went to order ORD-48231 instead of ORD-48213. BadStep marks step 2, quotes the call, and shows a similar run that got it right.](docs/page.png)
+
 ## Try it
 
 Python 3.10 or newer, nothing to install.
