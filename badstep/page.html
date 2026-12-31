@@ -93,14 +93,14 @@ function rail(svg, r, w, big) {
   let mark;
   r.steps.forEach((s, k) => {
     const hot = k === bad, fill = hot ? color('--red') : bad < 0 && big && !r.undecided ? color('--ok') : color('--track');
-    const c = sv('circle', {cx: x(k), cy: y(k), r: hot ? Math.max(rad * 1.45, big ? 13 : 2.6) : rad, fill});
+    const c = sv('circle', {cx: x(k), cy: y(k), r: hot ? Math.max(rad * 1.45, big ? Math.min(13, gap * .95) : 2.6) : rad, fill});
     if (!big) return svg.append(c);
     const a = sv('a', {tabindex: 0, role: 'link', 'aria-label': `Step ${s.i}, ${s.label}`});
-    a.append(c); if (hot || rad > 9) a.append(sv('text', {x: x(k), y: y(k) + 4.5, class: 'n'}, s.i));
+    a.append(c); if (rad > 9 || hot && gap > 13) a.append(sv('text', {x: x(k), y: y(k) + 4.5, class: 'n'}, s.i));
     const go = () => $('s' + s.i).scrollIntoView({block: 'center', behavior: matchMedia('(prefers-reduced-motion:reduce)').matches ? 'auto' : 'smooth'});
     a.onclick = go; a.onkeydown = e => { if (e.key === 'Enter') go(); };
     if (hot) mark = a; svg.append(a);
-    if (hot) add('text', {x: Math.max(0, Math.min(x(k) - 13, w - 8 * s.label.length)), y: y(k) + (cut > k ? -28 : 42), style: `fill:${color('--red')};font-weight:600`}, s.label);
+    if (hot) add('text', {x: Math.max(0, Math.min(x(k) - 13, w - 8 * s.label.length)), y: y(k) + (cut > k ? -28 : 42), style: `fill:${color('--red')};font-weight:600`}, gap > 13 ? s.label : `${s.i} ${s.label}`);
   });
   if (mark) svg.append(mark);
   const height = big ? y(n - 1) + (bad >= 0 ? 54 : 30) : 22;

@@ -43,11 +43,14 @@ def healthy_twin(run: Run, others: list, verdicts: dict, floor: float = .35) -> 
     return best[1] if best[0] >= floor else None
 
 
-def moves(run: Run) -> list:
+def moves(run: Run, other: Run) -> list:
     """What each step did, without its wording: the tool, where every input came from, and what kind of result came back.
 
-    Two runs for two customers never share an order number. They do share "the number the customer gave"."""
+    Two runs for two customers never share an order number. They do share "the number the customer gave".
+    When both got the very same request, the numbers themselves can be compared."""
     known, out = [("the request", (run.opening("user") + "\n" + run.opening("system")).lower())], []
+    if run.opening("user") == other.opening("user"):
+        known.clear()
     for s in run.steps:
         inputs = []
         if s.acts:
@@ -66,7 +69,7 @@ def moves(run: Run) -> list:
 
 def local_pairs(bad: Run, good: Run):
     """Keep the matching prefix even if a later retry makes a longer match."""
-    left, right = moves(bad), moves(good)
+    left, right = moves(bad, good), moves(good, bad)
     start = next((n for n, (a, b) in enumerate(zip(left, right)) if a != b), min(len(left), len(right)))
     yield from zip(bad.steps[:start], good.steps[:start])
     match = SequenceMatcher(None, left[start:], right[start:], autojunk=False)
@@ -101,7 +104,7 @@ def did(s: Step | None) -> str:
 def split(db: TrajectDB | None, bad: Run, good: Run) -> Split | None:
     """The first difference in what the two runs did. The verdict never chooses it."""
     pairs = db_pairs(db, bad, good) if db is not None else local_pairs(bad, good)
-    left, right = dict(zip(map(id, bad.steps), moves(bad))), dict(zip(map(id, good.steps), moves(good)))
+    left, right = dict(zip(map(id, bad.steps), moves(bad, good))), dict(zip(map(id, good.steps), moves(good, bad)))
     for a, b in pairs:
         how = "path"
         if a and b:

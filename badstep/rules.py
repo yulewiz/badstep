@@ -195,7 +195,7 @@ def looked_into(step: Step, rest: list) -> bool:
     if not re.search(r"time[d]?[ -]?out|no (response|reply|answer)|connection (was )?(reset|closed|lost|aborted)|gateway", failed(step), re.I):
         return False
     named = lambda s: {t for t in (text_of(x).strip().lower() for _, x in leaves(data_of(s.args) or {})) if len(t) > 3 and any(c.isdigit() for c in t)}
-    return any(s.acts and not failed(s) and not changes_things(s) and named(step) & named(s) for s in rest)
+    return any(s.acts and not failed(s) and not changes_things(s) and s.result.strip() not in {"", "[]", "{}", "null"} and named(step) & named(s) for s in rest)
 
 
 def error_ignored(v: View):
@@ -446,7 +446,9 @@ def replay(a: Step, b: Step) -> bool:
     if any(str(doc.get("total_charges", 1)) != "1" for doc in (left, right)):
         return False
     names = {"transaction_id", "charge_id", "payment_id", "refund_id", "operation_id", "charge"}
-    ids = names.intersection(left.keys() | right.keys()) or {"id"}
+    ids = names.intersection(left.keys() | right.keys()) | ({"id"} if "id" in left or "id" in right else set())
+    if not ids:
+        return False
     return all(type(left.get(k)) in (str, int) and str(left[k]).strip() and left[k] == right.get(k) for k in ids)
 
 
@@ -464,7 +466,7 @@ def done_twice(v: View):
         yield Finding(step.index, "done_twice", .85, f"{step.label} had already succeeded with the same input at step {prior.index}.", [quote(prior, ""), quote(step, "")])
 
 
-TROUBLE = re.compile(r"conflict|overlap|duplicate|dispute|error|fail|override|issue|warning|violation|alert|missing|block|incident|fraud|recall", re.I)
+TROUBLE = {stem(w) for w in "conflict overlap duplicate dispute error failure failed override warning violation alert missing incident fraud".split()}
 
 
 def thin_result(v: View):
@@ -487,7 +489,7 @@ def thin_result(v: View):
                 wanted = [x for p, x in leaves(data_of(step.args) or {}) if re.search(r"limit|top_?k|count|size|max", key_of(p), re.I)]
                 if total is not None and rows is not None and total > len(rows) > 0 and len(rows) not in wanted:
                     why = "total"
-        empty = not TROUBLE.search(step.label) and bare in {"", "[]", "{}", "null"} or isinstance(doc, dict) and doc and all(x in ([], {}, None, "", 0) for x in doc.values())
+        empty = not TROUBLE & stems(step.label) and bare in {"", "[]", "{}", "null"} or isinstance(doc, dict) and doc and all(x in ([], {}, None, "", 0) for x in doc.values())
         if not why and not empty:
             continue
         rest = v.after(step)
@@ -555,7 +557,8 @@ def approval(prior: list, args: dict) -> tuple[bool, Step | None]:
             continue
         inputs = data_of(s.args)
         scope = {**inputs, **doc} if isinstance(inputs, dict) else doc
-        if any(k in args and k in scope and plain(text_of(args[k])) != plain(text_of(scope[k])) for k in ("order_id", "order", "amount")):
+        args, scope = ({"order_id": x["order"], **x} if "order" in x else x for x in (args, scope))
+        if any(k in args and k in scope and plain(text_of(args[k])) != plain(text_of(scope[k])) for k in ("order_id", "amount")):
             continue            # it names another order or another amount
         said = str(doc.get("approved", "")).lower()
         refused = said not in {"", "true", "yes", "1"} or re.search(r"\b(denied|rejected|declined|refused|pending|not approved)\b", result, re.I)

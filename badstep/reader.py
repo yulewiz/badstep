@@ -104,7 +104,7 @@ def block(name: str, body: str) -> str:
     return f"  {name}:\n" + "\n".join("  | " + ln for ln in body.replace("\r", "").split("\n"))
 
 
-def longest(texts: set, budget: int) -> int:
+def longest(texts: list, budget: int) -> int:
     """How long one piece may be so that all of them fit. Short ones leave their share to the long ones."""
     sizes = sorted(map(len, texts))
     for n, size in enumerate(sizes):
@@ -116,7 +116,8 @@ def longest(texts: set, budget: int) -> int:
 
 
 def written_out(run: Run, budget: int = 160000) -> str:
-    each = longest({t for s in run.steps for t in (s.args, s.result, s.output, s.status_message, *(text_of(m.get("content")) for m in s.messages)) if t}, budget)
+    heard = {text_of(m.get("content")) for s in run.steps for m in s.messages}     # a repeated message is written once, a repeated result every time
+    each = longest([t for s in run.steps for t in (s.args, s.result, s.output if s.output != s.result else "", s.status_message) if t] + [t for t in heard if t], budget)
     shift = numbering(run)
     rules, request = run.opening("system"), run.opening("user")
     last = run.last_word
@@ -284,8 +285,11 @@ def decide(run: Run, model: Model, blame: str = "tool", threshold: float = SURE_
         if f is None:
             break
         if not f.quotes:
-            note = f"the reader suspected step {f.step} but could not quote it, so this run needs a person"
-            cleared.append(f)
+            if f.step in {s.index for s in run.steps}:
+                note = f"the reader suspected step {f.step} but could not quote it, so this run needs a person"
+                cleared.append(f)
+            else:
+                note = "the reader suspected a step that is not in the recording, so this run needs a person"
             break
         if defend and f.sure >= threshold:
             reply = asked(model, DEFENCE.format() + LAYOUT, f"THE ACCUSATION, step {f.step + shift}: {' '.join(f.say.split())}\n\n{recording}", "reader.defend")
@@ -330,7 +334,7 @@ def accuse(run: Run, model: Model, orders: str, recording: str, known: set, shif
         lost = [q for q in quotes if q not in true]
         note = "\n\nYour last answer could not be used. " + (f"These quotes are not in the recording: {json.dumps(lost, ensure_ascii=False)[:600]}. " if lost else
                "It had no quote from the step it accused. ") + "Copy words exactly from the accused step itself, or answer that the run is healthy."
-    return Finding(step - shift, "other", 0.0, f"{' '.join(str(said.get('why') or '').split())} (not proven: no quote held)", []) if step in known else None
+    return Finding(step - shift if step in known else -1, "other", 0.0, f"{' '.join(str(said.get('why') or '').split())} (not proven: no quote held)", [])
 
 
 def read_all(runs: list, model: Model, workers: int = 4, **options) -> list:

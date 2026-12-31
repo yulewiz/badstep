@@ -93,6 +93,10 @@ class Loading(unittest.TestCase):
         for document in ({}, [], "", {"spans": []}, {"error": "no such project"}):
             self.assertEqual(load_runs(document), [])
 
+    def test_the_kind_may_be_called_span_kind(self):
+        run = load_runs([{"trace_id": "r", "span_id": "s", "step_index": 1, "name": "search", "span_kind": "RETRIEVER", "tool_result": '{"ok": false, "error": "index offline"}'}])[0]
+        self.assertEqual((run.steps[0].kind, judge(run).step), ("RETRIEVER", 1))
+
     def test_what_a_retriever_found_is_its_result(self):
         """Read as empty, it made healthy runs look as if they had worked without data."""
         ask = {"trace_id": "r", "span_id": "a", "step_index": 1, "kind": "LLM", "input_messages": [{"role": "user", "content": "What is the fee?"}], "output_text": "I will look."}

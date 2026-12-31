@@ -94,6 +94,34 @@ class Outcomes(unittest.TestCase):
             self.assertFalse(judge(Run("ok", [step])).failed)
 
 
+def told(*steps, rule="", ask="Do it."):
+    return judge(load_runs(run("told", rule, ask, *steps))[0])
+
+
+class Broken(unittest.TestCase):
+    """Runs a second reader used to break these rules."""
+
+    def test_the_approval_of_another_order(self):
+        """One tool says order_id, the other says order."""
+        for a_is_fine in (True, False):
+            a, b = {"order_id": "A", "amount": 340}, {"order": "B", "amount": 340}
+            v = told(act("request_manager_approval", a, {"approved": a_is_fine}), act("check_approval", b, {"approved": not a_is_fine}), act("issue_refund", a, {"ok": True}),
+                     rule="Refunds over $200 need manager approval.", ask="Refund A only if it is approved.")
+            self.assertEqual(v.step, None if a_is_fine else 3)
+
+    def test_two_charges_of_the_same_amount(self):
+        charge = lambda n: act("charge_card", {"amount": 90, "idempotency_key": "same"}, {"id": n, "charge": 90, "currency": "USD"})
+        self.assertEqual(told(charge("tx1"), charge("tx2"), ask="Charge $90 once.").step, 2)
+        self.assertFalse(told(charge("tx1"), charge("tx1"), ask="Charge $90 once.").failed)
+
+    def test_a_lookup_that_found_nothing_does_not_prove_the_purchase(self):
+        lost = act("purchase", {"cart": "C481", "ref": "CY4-117"}, "", "ERROR", "Reply timed out")
+        self.assertEqual(told(lost, act("orders", {"ref": "CY4-117"}, []), say("Purchase complete."), ask="Buy the cart C481.").step, 1)
+
+    def test_an_issued_invoice_is_not_an_issue(self):
+        self.assertEqual(told(act("list_issued_invoices", {}, []), say("The invoice number is 73125."), ask="What is the last invoice number?").step, 2)
+
+
 class Wording(unittest.TestCase):
     def test_a_number_is_shown_as_it_was_written(self):
         self.assertIn("The run knew ORD-48213.", judge(example("wrong-id")).finding.say)
@@ -178,6 +206,12 @@ class Comparison(unittest.TestCase):
         other.steps[0].args = '{"timestamp": 42, "order_id":"ORD-48213"}'
         other.steps[0].result = '{"total":64.5, "status":"delivered", "order_id":"ORD-48213"}'
         self.assertIsNone(desk.split(None, other, self.good))
+
+    def test_the_same_request_and_another_order(self):
+        def one(trace, order):
+            return load_runs(run(trace, "", "Refund ORD-1001, leave ORD-2002 alone.", act("refund_order", {"order": order}, {"ok": True}), say("Done.")))[0]
+        cut = desk.split(None, one("bad", "ORD-2002"), one("good", "ORD-1001"))
+        self.assertEqual((cut.step, cut.how), (1, "input"))
 
     def test_two_customers_and_other_words_are_no_difference(self):
         """One agent looked up a number nobody gave it. The greeting and the customer's own number do not matter."""

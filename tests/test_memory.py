@@ -40,12 +40,16 @@ class Memory(unittest.TestCase):
                 heard.append(orders)
                 return '{"failed": false, "step": null}'
 
-        with mock.patch.dict(os.environ, {"FI_API_KEY": "", "FI_SECRET_KEY": ""}), mock.patch.object(cli, "server", lambda args: Database()), \
-                mock.patch.object(cli.Model, "from_env", lambda: Model()), contextlib.redirect_stdout(io.StringIO()):
-            self.assertEqual(cli.main(["find", "--project", "dev", "--trace", "wrong-id", "--no-tracing"]), 0)
-        self.assertEqual(len(heard), 1)
-        self.assertIn("the queue needs polling", heard[0])
-        self.assertNotIn("none of our business", heard[0])
+        def find(*more):
+            with mock.patch.dict(os.environ, {"FI_API_KEY": "", "FI_SECRET_KEY": ""}), mock.patch.object(cli, "server", lambda args: Database()), \
+                    mock.patch.object(cli.Model, "from_env", lambda: Model()), contextlib.redirect_stdout(io.StringIO()):
+                self.assertEqual(cli.main(["find", "--trace", "wrong-id", "--no-tracing", *more]), 0)
+            return heard.pop()
+
+        orders = find("--project", "dev")
+        self.assertIn("the queue needs polling", orders)
+        self.assertNotIn("none of our business", orders)
+        self.assertNotIn("none of our business", find())        # the server holds two projects and nobody said which
 
 
 if __name__ == "__main__":

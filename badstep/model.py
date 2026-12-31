@@ -297,7 +297,7 @@ def spans_in(document: Any, trace_id: str = "") -> Iterator[dict]:
 def step_from_span(row: dict, fallback_index: int) -> Step:
     attrs = facts_of(row.get("attributes"))
     get = lambda *n, default="": _first(row, *n, default=_first(attrs, *n, default=default))
-    kind = str(row.get("kind") or "").upper()
+    kind = str(row.get("kind") or row.get("span_kind") or "").upper()
     if not kind or kind.isdigit() or kind.startswith("SPAN_KIND_") or kind in {"INTERNAL", "CLIENT", "CUSTOM"}:      # what OpenTelemetry calls a kind says nothing here
         kind = str(_first(attrs, "openinference.span.kind", "fi.span.kind", "gen_ai.span.kind", "span_kind", "gen_ai.operation.name", default="CUSTOM")).upper()
     kind = KIND_NAMES.get(kind, kind)

@@ -46,12 +46,16 @@ class Reader(unittest.TestCase):
         v = read(run_of("wrong-id"), Says(blame(2, (2, "ORD-48231"), (0, "ORD-48213")), STANDS))
         self.assertEqual((v.failed, v.step), (True, 2))
 
+    def test_the_same_long_result_many_times_still_fits(self):
+        page = [{"trace_id": "r", "span_id": str(i), "step_index": i, "kind": "TOOL", "tool_name": "read", "tool_args": str(i), "tool_result": "x" * 12000} for i in range(1, 61)]
+        self.assertLess(len(written_out(load_runs(page)[0])), 170000)
+
     def test_a_run_nobody_could_judge_is_not_called_healthy(self):
         class Gone:
             def ask(self, orders, evidence):
                 raise OSError("no connection")
 
-        for v in (read(run_of("right-id"), Gone(), spare=True), read(run_of("wrong-id"), Says(blame(2, (2, "ORD-99999")), blame(2, (2, "ORD-77777"))))):
+        for v in (read(run_of("right-id"), Gone(), spare=True), read(run_of("wrong-id"), Says(blame(2, (2, "ORD-99999")), blame(99, (99, "nothing")))), read(run_of("wrong-id"), Says(blame(2, (2, "ORD-99999")), blame(2, (2, "ORD-77777"))))):
             self.assertTrue(v.undecided)
             self.assertNotIn("healthy", spoken(v))
             self.assertIn("not decided", spoken(v))

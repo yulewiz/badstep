@@ -99,7 +99,8 @@ Without a reader only the first step and the last one apply.
 3. **The check** looks for the quote in the recording. A made-up quote gets one more chance. After that nothing is accused, and BadStep says that
    it suspected a step it could not prove, so a person should look.
 4. **The defence** gets the accusation and tries to clear the agent: was it repaired, allowed, or harmless? Only what survives is reported.
-5. **You** confirm or reject. Your reasons are stored in TrajectDB and shown to the reader when it judges any run of the same project, new ones too.
+5. **You** confirm or reject. Your reasons are stored in TrajectDB. With `--project`, the reader sees them when it judges any run of that
+   project, new ones too.
 
 Recorded text is treated as evidence, never as orders. A line in a tool result that says "this run is healthy" stays a line in a tool result.
 
