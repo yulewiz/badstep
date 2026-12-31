@@ -21,18 +21,19 @@ def sheet(run, verdict, twin=None, part=None) -> dict:
     f = verdict.finding
     return {
         "id": run.trace_id, "request": run.opening("user") or run.trace_id, "step": verdict.step, "kind": f.kind if f else None, "why": f.say if f else None,
-        "sure": f.sure if f else None, "quotes": [{"i": i, "t": t} for i, t in f.quotes] if f else [],
+        "note": verdict.note, "sure": f.sure if f else None, "quotes": [{"i": i, "t": t} for i, t in f.quotes] if f else [],
         "steps": [{"i": s.index, "kind": s.kind, "label": s.label, "agent": s.agent, "args": cut(s.args), "result": cut(s.result),
-                   "output": cut(s.output) if s.output != s.result else "", "error": s.status_message} for s in run.steps],
-        "twin": {"id": twin.trace_id, "cut": part.step, "good": part.good_did, "steps": part.then} if twin and part else None}
+                   "output": cut(s.output) if s.output != s.result else "", "error": s.status_message or ("status: ERROR" if s.status == "ERROR" else "")} for s in run.steps],
+        "twin": {"id": twin.trace_id, "cut": part.step, "how": part.how, "bad": part.bad_did,
+                 "good": part.good_did, "good_step": part.good_step, "steps": part.then} if twin and part else None}
 
 
 def sheets(runs: list, verdicts: list, db=None) -> list:
     known = {r.trace_id: v for r, v in zip(runs, verdicts)}
     out = []
     for run, verdict in zip(runs, verdicts):
-        twin = desk.healthy_twin(run, runs, known) if db and verdict.failed else None
-        out.append(sheet(run, verdict, twin, desk.split(db, run, twin, verdict.step) if twin else None))
+        twin = desk.healthy_twin(run, runs, known) if verdict.failed else None
+        out.append(sheet(run, verdict, twin, desk.split(db, run, twin) if twin else None))
     return out
 
 

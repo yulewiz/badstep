@@ -86,19 +86,18 @@ def show(args) -> None:
 def compare(args) -> None:
     runs = runs_of(args)
     bad = one(runs, args.trace)
-    if args.file:
-        raise ValueError("compare needs a TrajectDB server, it uses DIFF TRAJECTORIES")
     verdicts = {r.trace_id: v for r, v in zip(runs, judged(args, runs))}
     good = one(runs, args.good) if args.good else desk.healthy_twin(bad, runs, verdicts)
     if good is None:
         print("No healthy run is close enough to compare with.")
         return
-    cut = desk.split(server(args), bad, good, verdicts[bad.trace_id].step)
+    cut = desk.split(None if args.file else server(args), bad, good)
     print(spoken(verdicts[bad.trace_id]) + f"\n\nhealthy run  {good.trace_id}")
     if cut:
-        print(f"they part at step {cut.step}\n  bad:  {cut.bad_did}\n  good: {cut.good_did}")
+        where = "at the end" if cut.step is None else f"{'before' if cut.bad_did == 'nothing' else 'at'} step {cut.step}"
+        print(f"they part {where} ({cut.how})\n  bad:  {cut.bad_did}\n  good: {cut.good_did}")
     else:
-        print("TrajectDB reports no difference between the two paths.")
+        print("Both runs did the same things and gave the same answer.")
 
 
 def review(args) -> None:
@@ -135,7 +134,7 @@ def serve(args) -> None:
 
 
 def wanted(path: str) -> dict:
-    """Answers: {run id: step}, a list of steps when several are right, null for a healthy run."""
+    """Answers: {run id: step}, a list of steps when several are right, null or "healthy" for a healthy run."""
     def once(pairs):
         if len({k for k, _ in pairs}) != len(pairs):
             raise ValueError("the answers name a run twice")
@@ -149,6 +148,8 @@ def wanted(path: str) -> dict:
     for k, v in said.items():
         if isinstance(v, dict):
             v = None if v.get("failed") is False else v["steps"] if v.get("steps") else [v.get("step"), *(v.get("also_ok") or [])]
+        if isinstance(v, str):
+            v = None if v.strip().lower() in {"healthy", "ok", "good", "pass", "passed", "success", "none", "null", "no failure"} else int(v) if v.strip().isdigit() else v
         steps = [] if v is None else v if isinstance(v, list) else [v]
         if any(isinstance(x, bool) or not isinstance(x, int) for x in steps) or v == []:
             raise ValueError(f"the answer for {k} is not a step number: {v!r}")

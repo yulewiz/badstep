@@ -21,7 +21,7 @@ class Verdict:
 
     def as_dict(self) -> dict:
         f = self.finding
-        return {"trace_id": self.trace_id, "failed": self.failed, "step": self.step,
+        return {"trace_id": self.trace_id, "failed": self.failed, "step": self.step, "note": self.note,
                 "kind": f.kind if f else None, "confidence": round(f.sure, 2) if f else None, "why": f.say if f else "No step has evidence of a failure.",
                 "evidence": [{"step": i, "text": t} for i, t in f.quotes] if f else [],
                 "also_seen": [{"step": o.step, "kind": o.kind, "confidence": round(o.sure, 2), "why": o.say} for o in self.others]}

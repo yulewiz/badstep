@@ -163,14 +163,14 @@ def squeeze(text: str) -> str:
 def holds(run: Run, step: int, words: str, own: bool = False) -> bool:
     """Is this quote really in that step? With own, only what the step itself did or got counts."""
     needle = squeeze(words)
-    if len(needle) < 2:
+    if len(needle) < 2 or own and needle in {"ok", "unset"}:
         return False
     if step == 0:
         return needle in squeeze(run.opening("user") + "\n" + run.opening("system"))
     shift = numbering(run)
     for s in run.steps:
         if s.index + shift == step:
-            seen = [s.args, s.result, s.output, s.status_message, s.label, s.status] + ([] if own else [text_of(m.get("content")) for m in s.messages])
+            seen = [s.args, s.result, s.output, s.status_message, s.label, s.status if s.status == "ERROR" else ""] + ([] if own else [text_of(m.get("content")) for m in s.messages])
             if needle in squeeze("\n".join(seen)):
                 return True
     return False

@@ -1,0 +1,214 @@
+import os
+import tempfile
+import unittest
+from unittest.mock import Mock
+
+from badstep import desk, page
+from badstep.__main__ import wanted
+from badstep.find import judge
+from badstep.model import Run, Step, load_runs
+from runs import RUNS, SHOP, act, run, say
+
+
+def example(name):
+    return load_runs(RUNS[name][0])[0]
+
+
+def refund(result, order="ORD-11870", amount=340, paid=340, rule=SHOP):
+    spans = run("refund", rule, "Refund order ORD-11870.",
+                act("get_order", {"order_id": "ORD-11870"}, {"order_id": "ORD-11870", "total": 340}),
+                act("request_manager_approval", {"order_id": order, "amount": amount}, result),
+                act("issue_refund", {"order_id": "ORD-11870", "amount": paid}, {"ok": True}),
+                say("I refunded the order."))
+    return judge(load_runs(spans)[0])
+
+
+def charge(first, second, key="same"):
+    def call(token, result):
+        return act("charge_card", {"invoice": "INV-3302", "amount": 90, "idempotency_key": token}, result)
+    spans = run("charge", "", "Charge invoice INV-3302 for $90. If needed, retry with the same idempotency key.",
+                call("same", first), call(key, second), say("Invoice INV-3302 has been charged."))
+    return judge(load_runs(spans)[0])
+
+
+class Outcomes(unittest.TestCase):
+    def test_denied_refund(self):
+        v = refund({"approved": False, "reason": "outside policy"})
+        self.assertEqual(v.step, 3)
+        self.assertEqual(v.finding.kind, "broke_a_rule")
+        self.assertTrue(any(i == 2 and "false" in text for i, text in v.finding.quotes))
+
+    def test_approval_must_cover_this_refund(self):
+        self.assertEqual(refund({"approved": True}, order="B").step, 3)
+        self.assertEqual(refund({"approved": True}, amount=300).step, 3)
+
+    def test_an_approval_in_plain_words_or_without_details_counts(self):
+        for result in ("Approved by Maria at 10:02", {"ok": True}, {"approved": "yes", "by": "maria"}):
+            self.assertFalse(refund(result).failed, result)
+        self.assertFalse(refund({"approved": True}, amount="340.00").failed)
+        for result in ("Denied by Maria, too late", {"status": "pending"}, {"approved": "no"}):
+            self.assertEqual(refund(result).step, 3, result)
+
+    def test_approved_or_below_limit(self):
+        self.assertFalse(refund({"approved": True}).failed)
+        self.assertFalse(refund({"status": "approved"}).failed)
+        self.assertFalse(refund({"approved": False}, paid=100).failed)
+
+    def test_approval_without_a_numeric_limit(self):
+        rule = "Never refund without approval."
+        self.assertEqual(refund({"approved": False}, rule=rule).step, 3)
+        self.assertFalse(refund({"approved": True}, rule=rule).failed)
+        self.assertFalse(refund({"approved": False}, order="B", rule="").failed)
+        self.assertFalse(refund({"approved": False}, amount=500, rule="").failed)
+
+    def test_latest_matching_decision(self):
+        for last in (False, True):
+            spans = run("later", "Refunds over $200 need manager approval.", "Refund order A.",
+                        act("request_manager_approval", {"order": "A", "amount": 340}, {"approved": not last}),
+                        act("check_approval", {"order": "A", "amount": 340}, {"approved": last}),
+                        act("issue_refund", {"order": "A", "amount": 340}, {"ok": True}))
+            self.assertEqual(judge(load_runs(spans)[0]).step, None if last else 3)
+
+    def test_one_charge(self):
+        result = {"ok": True, "charge": "ch_551a", "total_charges": 1}
+        self.assertFalse(charge(result, result).failed)
+        self.assertFalse(charge({"transaction_id": "tx1"}, {"transaction_id": "tx1", "replayed": True}).failed)
+
+    def test_two_charges_or_insufficient_proof(self):
+        self.assertEqual(judge(example("charged-twice")).step, 2)
+        result = {"charge": "ch_551a"}
+        for second, key in [({"charge": "ch_551b"}, "same"), (result, "different"),
+                            ({"charge": "ch_551a", "total_charges": 2}, "same"), ({"ok": True}, "same")]:
+            with self.subTest(second=second, key=key):
+                self.assertEqual(charge(result, second, key).finding.kind, "done_twice")
+
+    def test_status_evidence(self):
+        step = Step(1, "a", "TOOL", status="ERROR")
+        v = judge(Run("bare", [step]))
+        self.assertIn("status", v.finding.quotes[0][1])
+        self.assertIn("ERROR", v.finding.quotes[0][1])
+        step.status_message = "timeout"
+        self.assertEqual(judge(Run("message", [step])).finding.quotes, [(1, "timeout")])
+        step.status_message = ""
+        for step.status in ("OK", "UNSET"):
+            self.assertFalse(judge(Run("ok", [step])).failed)
+
+
+class Lost(unittest.TestCase):
+    def test_no_answer_came_back(self):
+        """Looking up what happened is right. Reporting success without looking is not."""
+        def order(*after):
+            pay = dict(act("purchase", {"cart": "C481", "ref": "CY4-117"}, ""), status="ERROR", status_message="Reply timed out after submit")
+            return judge(load_runs(run("lost", "", "Buy the cart C481.", pay, *after, say("Bought. Order O97 is placed.")))[0])
+        self.assertFalse(order(act("orders", {"ref": "CY4-117"}, {"order": "O97", "state": "accepted"})).failed)
+        self.assertEqual(order().step, 1)
+        self.assertEqual(order(act("orders", {"ref": "ZZ9-300"}, {"order": "O97"})).step, 1)
+
+
+class Nothing(unittest.TestCase):
+    def test_no_problems_found_is_not_missing_data(self):
+        def look(tool, result):
+            return judge(load_runs(run("look", "", "Is slot 14:00 free for the piano?", act(tool, {"slot": "14:00"}, result), say("Yes, the piano goes in at 14:00.")))[0])
+        self.assertFalse(look("overlaps", []).failed)
+        self.assertFalse(look("maintenance", "None").failed)
+        self.assertEqual(look("opening_hours", []).step, 2)
+
+
+class Answers(unittest.TestCase):
+    def test_healthy_can_be_written_in_words(self):
+        with tempfile.TemporaryDirectory() as folder:
+            path = os.path.join(folder, "answers.json")
+            with open(path, "w", encoding="utf-8") as f:
+                f.write('{"a": "healthy", "b": null, "c": "14", "d": [3, 4]}')
+            self.assertEqual(wanted(path), {"a": set(), "b": set(), "c": {14}, "d": {3, 4}})
+            with open(path, "w", encoding="utf-8") as f:
+                f.write('{"a": "somewhere"}')
+            self.assertRaises(ValueError, wanted, path)
+
+
+class Comparison(unittest.TestCase):
+    def setUp(self):
+        self.bad, self.good = example("wrong-id"), example("right-id")
+
+    def test_database_uses_first_difference_before_accusation(self):
+        first = self.bad.steps[0]
+        first.status, first.status_message, first.result = "ERROR", "timeout", ""
+        db = Mock()
+        db.post.return_value = {"detail": {"diffs": [
+            {"step_a": 0, "step_b": 0, "op": "SAME"},
+            {"step_a": 1, "step_b": 1, "op": "CHANGED", "detail": "status ERROR -> OK"},
+            {"step_a": 2, "step_b": 2, "op": "CHANGED", "detail": "input"}]}}
+        cut = desk.split(db, self.bad, self.good)
+        self.assertEqual((cut.step, cut.how), (1, "outcome"))
+        self.assertIn("timeout", cut.bad_did)
+        self.assertIn("delivered", cut.good_did)
+
+    def test_local_input_and_result(self):
+        cut = desk.split(None, self.bad, self.good)
+        self.assertEqual((cut.step, cut.how), (2, "input"))
+        self.assertIn("ORD-48231", cut.bad_did)
+        self.assertIn("RF-9912", cut.good_did)
+        self.bad.steps[0].result = "[]"
+        self.assertEqual(desk.split(None, self.bad, self.good).step, 1)
+
+    def test_insert_and_skip_with_sparse_indices(self):
+        extra = Step(7, "x", "TOOL", tool="audit")
+        short = example("right-id")
+        short.steps[1].index, short.steps[2].index = 10, 20
+        long = Run("long", [short.steps[0], extra, *short.steps[1:]], short.root)
+        added = desk.split(None, long, short)
+        self.assertEqual((added.step, added.good_did, added.then), (7, "nothing", ["refund_order", "chat"]))
+        missing = desk.split(None, short, long)
+        self.assertEqual((missing.step, missing.bad_did, missing.good_step), (10, "nothing", 7))
+        self.assertEqual(missing.then[0], "audit")
+
+    def test_repeated_lookup_keeps_the_shared_prefix(self):
+        extra = Step(8, "x", "TOOL", tool="get_order", status="OK",
+                     args=self.good.steps[0].args, result=self.good.steps[0].result)
+        other = Run("long", [self.good.steps[0], extra, *self.good.steps[1:]], self.good.root)
+        self.assertEqual(desk.split(None, other, self.good).step, 8)
+
+    def test_no_difference_for_formatting_or_recording_metadata(self):
+        other = example("right-id")
+        other.steps[0].args = '{"timestamp": 42, "order_id":"ORD-48213"}'
+        other.steps[0].result = '{"total":64.5, "status":"delivered", "order_id":"ORD-48213"}'
+        self.assertIsNone(desk.split(None, other, self.good))
+
+    def test_two_customers_and_other_words_are_no_difference(self):
+        """One agent looked up a number nobody gave it. The greeting and the customer's own number do not matter."""
+        def shop(trace, asked_for, looked_up, hello, bye):
+            return load_runs([dict(s, trace_id=trace) for s in run(trace, "", f"Where is my order {asked_for}?", say(hello),
+                                                                   act("get_order", {"order_id": looked_up}, {"status": "shipped"}), say(bye))])[0]
+        good = shop("good", "ORD-20002", "ORD-20002", "I will look it up.", "It is on its way.")
+        cut = desk.split(None, shop("bad", "ORD-10001", "ORD-10010", "Let me check that.", "It shipped."), good)
+        self.assertEqual((cut.step, cut.how), (2, "input"))
+        cut = desk.split(None, shop("bad", "ORD-10001", "ORD-10001", "Let me check that.", "It never shipped."), good)
+        self.assertEqual((cut.step, cut.how), (3, "answer"))
+
+    def test_page_separates_recovered_timeout_and_later_error(self):
+        self.bad.steps.insert(0, Step(0, "x", "TOOL", tool="get_order", status="ERROR",
+                                      args=self.good.steps[0].args, status_message="timeout"))
+        rows = page.sheets([self.bad, self.good], [judge(self.bad), judge(self.good)])
+        self.assertEqual(rows[0]["step"], 2)
+        twin = rows[0]["twin"]
+        self.assertIsNotNone(twin)
+        self.assertEqual(twin["cut"], 0)
+        self.assertIn("timeout", twin["bad"])
+        self.assertIsNone(rows[1]["twin"])
+        self.assertIn("r.twin.cut", page.html(rows))
+
+    def test_no_candidate(self):
+        self.assertIsNone(page.sheets([self.bad], [judge(self.bad)])[0]["twin"])
+        other = example("error-recovered")
+        self.assertIsNone(page.sheets([self.bad, other], [judge(self.bad), judge(other)])[0]["twin"])
+
+    def test_note_on_both_verdicts(self):
+        for r in (self.bad, self.good):
+            v = judge(r)
+            v.note = "rules only </script>"
+            self.assertEqual(v.as_dict().get("note"), v.note)
+            row = page.sheet(r, v)
+            self.assertEqual(row.get("note"), v.note)
+            html = page.html([row])
+            self.assertNotIn(v.note, html)
+            self.assertIn("r.note", html)

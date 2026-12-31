@@ -73,38 +73,38 @@ const color = n => getComputedStyle(document.documentElement).getPropertyValue(n
 let tab = 'bad', now = null;
 
 const badAt = r => r.step == null ? -1 : r.steps.findIndex(s => s.i === r.step);
-// The straight track is what a healthy run does. A bad run leaves it at the bad step.
+// Only a matched pair branches. The larger red dot marks the verdict.
 function rail(svg, r, w, big) {
   svg.replaceChildren();
-  const n = r.steps.length, bad = badAt(r), pad = big ? 26 : 5, top = big ? 46 : 6, drop = big ? 84 : 10, rad = big ? 13 : 2.6;
-  const twin = big && r.twin ? r.twin.steps : [], cells = Math.max(n, bad + twin.length, 2);
-  const gap = Math.min((w - 2 * pad) / (cells - 1 || 1), big ? 150 : 26), x = k => pad + k * gap, y = k => bad >= 0 && k >= bad ? top + drop : top;
+  const n = r.steps.length, bad = badAt(r), pad = big ? 26 : 5, top = big ? 46 : 6, drop = big ? 84 : 10;
+  const cut = !r.twin ? -1 : r.twin.cut == null ? n : r.steps.findIndex(s => s.i === r.twin.cut);
+  const twin = r.twin ? r.twin.steps : [], cells = Math.max(n, cut + twin.length, 2);
+  const gap = Math.min((w - 2 * pad) / (cells - 1), big ? 150 : 26), rad = big ? Math.min(13, gap * .4) : Math.min(2.6, gap * .5), x = k => pad + k * gap, y = k => cut >= 0 && k >= cut ? top + drop : top;
   const add = (t, p, s) => { const e = sv(t, p, s); svg.append(e); return e; };
   const wide = big ? 5 : 1.6;
-  if (bad >= 0) {
-    const from = bad ? x(bad - 1) : x(0) - pad * .9, end = big ? x(Math.max(n - 1, bad + twin.length - 1)) : x(n - 1);
-    add('path', {d: `M${from} ${top}H${end}`, stroke: color('--far'), 'stroke-width': wide * .7, fill: 'none', 'stroke-dasharray': big ? '2 9' : '1.5 3', 'stroke-linecap': 'round'});
-    if (bad) add('path', {d: `M${x(0)} ${top}H${from}`, stroke: color('--track'), 'stroke-width': wide, fill: 'none', 'stroke-linecap': 'round'});
-    const mid = (from + x(bad)) / 2;
-    add('path', {d: `M${from} ${top}C${mid} ${top} ${mid} ${top + drop} ${x(bad)} ${top + drop}H${x(n - 1)}`, stroke: color('--red'), 'stroke-width': wide, fill: 'none', 'stroke-linecap': 'round'});
-    if (big && twin.length) {
-      twin.forEach((t, k) => { add('circle', {cx: x(bad + k), cy: top, r: 6, fill: color('--bg'), stroke: color('--ok'), 'stroke-width': 2.5}); });
-      add('text', {x: x(bad), y: top - 20}, `a healthy run did: ${r.twin.good}`.slice(0, Math.max(20, Math.floor((w - x(bad)) / 7))));
-    }
-  } else add('path', {d: `M${x(0)} ${top}H${x(n - 1)}`, stroke: color(big ? '--ok' : '--track'), 'stroke-width': wide, fill: 'none', 'stroke-linecap': 'round'});
+  if (cut >= 0) {
+    const from = cut ? x(cut - 1) : x(0) - pad * .9, mid = (from + x(cut)) / 2;
+    if (cut) add('path', {d: `M${x(0)} ${top}H${from}`, stroke: color('--track'), 'stroke-width': wide, fill: 'none'});
+    if (twin.length) add('path', {d: `M${from} ${top}H${x(cut + twin.length - 1)}`, stroke: color('--far'), 'stroke-width': wide * .7, fill: 'none', 'stroke-dasharray': big ? '2 9' : '1.5 3', 'stroke-linecap': 'round'});
+    if (cut < n) add('path', {d: `M${from} ${top}C${mid} ${top} ${mid} ${top + drop} ${x(cut)} ${top + drop}H${x(n - 1)}`, stroke: color('--track'), 'stroke-width': wide, fill: 'none'});
+    if (big) twin.forEach((t, k) => add('circle', {cx: x(cut + k), cy: top, r: Math.min(6, gap * .3), fill: color('--bg'), stroke: color('--ok'), 'stroke-width': 2.5}));
+  } else add('path', {d: `M${x(0)} ${top}H${x(n - 1)}`, stroke: color(big && bad < 0 ? '--ok' : '--track'), 'stroke-width': wide, fill: 'none'});
+  let mark;
   r.steps.forEach((s, k) => {
-    const hot = k === bad, fill = hot || bad >= 0 && k > bad ? color('--red') : bad < 0 && big ? color('--ok') : color('--track');
-    const c = sv('circle', {cx: x(k), cy: y(k), r: hot ? rad * 1.45 : rad, fill});
+    const hot = k === bad, fill = hot ? color('--red') : bad < 0 && big ? color('--ok') : color('--track');
+    const c = sv('circle', {cx: x(k), cy: y(k), r: hot ? Math.max(rad * 1.45, big ? 13 : 2.6) : rad, fill});
     if (!big) return svg.append(c);
     const a = sv('a', {tabindex: 0, role: 'link', 'aria-label': `Step ${s.i}, ${s.label}`});
-    a.append(c, sv('text', {x: x(k), y: y(k) + 4.5, class: 'n'}, s.i));
+    a.append(c); if (hot || rad > 9) a.append(sv('text', {x: x(k), y: y(k) + 4.5, class: 'n'}, s.i));
     const go = () => $('s' + s.i).scrollIntoView({block: 'center', behavior: matchMedia('(prefers-reduced-motion:reduce)').matches ? 'auto' : 'smooth'});
     a.onclick = go; a.onkeydown = e => { if (e.key === 'Enter') go(); };
-    svg.append(a);
-    if (hot) add('text', {x: Math.min(x(k), w - 8 * s.label.length), y: y(k) + 42, style: `fill:${color('--red')};font-weight:600`}, s.label);
+    if (hot) mark = a; svg.append(a);
+    if (hot) add('text', {x: Math.max(0, Math.min(x(k) - 13, w - 8 * s.label.length)), y: y(k) + (cut > k ? -28 : 42), style: `fill:${color('--red')};font-weight:600`}, s.label);
   });
-  svg.setAttribute('viewBox', `0 0 ${w} ${big ? (bad >= 0 ? top + drop + 54 : top + 30) : 22}`);
-  svg.setAttribute('height', big ? (bad >= 0 ? top + drop + 54 : top + 30) : 22);
+  if (mark) svg.append(mark);
+  const height = big ? y(n - 1) + (bad >= 0 ? 54 : 30) : 22;
+  svg.setAttribute('viewBox', `0 0 ${w} ${height}`);
+  svg.setAttribute('height', height);
 }
 
 function words(pre, text, quotes) {
@@ -118,16 +118,26 @@ function words(pre, text, quotes) {
 function show(r, move) {
   now = r; list();
   const m = $('main'); m.replaceChildren();
-  const failed = r.step != null, map = sv('svg', {id: 'map', role: 'img', 'aria-label': failed ? `The run leaves the healthy track at step ${r.step}` : 'The run stays on the track'});
+  const failed = r.step != null, t = r.twin;
+  const where = !t ? '' : t.cut == null ? 'at the end' : `${t.bad === 'nothing' ? 'before' : 'at'} step ${t.cut}`;
+  const ways = {path: 'a different step', input: 'a different input', outcome: 'a different result', answer: 'a different answer'};
+  const diff = t ? `The first difference is ${where}, ${ways[t.how]}.` : '';
+  const map = sv('svg', {id: 'map', role: 'img', 'aria-label': failed ? `Flagged step ${r.step}. ${diff}` : 'Run steps'});
   m.append(el('p', {className: 'ask', textContent: r.request.length > 420 ? r.request.slice(0, 420) + '…' : r.request}),
     el('h2', {textContent: failed ? r.why.replace(/(\w)-(?=\w)/g, '$1\u2011') : 'No step has evidence of a failure.'}),
     el('p', {className: 'meta', textContent: (failed ? `Step ${r.step}, ${r.kind.replaceAll('_', ' ')}, ${Math.round(r.sure * 100)}% sure` : `${r.steps.length} steps`) + ` · ${r.id}`}), map);
+  if (r.note) m.insertBefore(el('p', {textContent: r.note}), map);
   rail(map, r, map.clientWidth || m.clientWidth - 60, true);
   if (failed) {
     const p = el('div', {className: 'proof'});
     for (const q of r.quotes) p.append(el('div', {className: q.i === r.step ? 'bad' : ''}, el('h3', {textContent: q.i < 0 ? 'The task says' : q.i === r.step ? `Step ${q.i} has` : `Step ${q.i} shows`}), el('p', {textContent: `“${q.t}”`})));
     m.append(p);
     if (D.live) m.append(ask(r));
+  }
+  if (t) {
+    const side = (title, text) => el('div', {}, el('h3', {textContent: title}), el('pre', {textContent: text}));
+    m.append(el('section', {}, el('h3', {textContent: 'Next to a similar run with no failure found'}), el('p', {className: 'meta', textContent: `${diff} The other run is ${t.id}.`}),
+      el('div', {className: 'proof'}, side(`This run did, ${where}`, t.bad), side('The other run did' + (t.good_step == null ? '' : `, at step ${t.good_step}`), t.good))));
   }
   const ol = el('ol');
   for (const s of r.steps) {

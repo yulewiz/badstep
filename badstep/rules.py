@@ -6,7 +6,7 @@ import re
 from dataclasses import dataclass, field
 
 from .facts import (Ledger, edit_distance, key_of, leaves, records, same_date, shape, stem, stems, values, words)
-from .model import Run, Step, data_of, text_of
+from .model import Run, Step, data_of, plain, text_of
 
 ERROR_TEXT = re.compile(
     r"\b(traceback|exception|error|timed? ?out|timeout|permission denied|access denied|unauthori[sz]ed|forbidden|not found|"
@@ -70,11 +70,11 @@ def quote(step: Step, needle: str, width: int = 150) -> tuple:
     """The exact words around a needle, so a reader can find them."""
     for body in (step.output, step.args, step.result, step.status_message):
         at = body.lower().find(needle.lower()) if needle else -1
-        if at >= 0:
+        if at >= 0 and needle.strip():
             left = max(0, at - width // 3)
             return step.index, body[left: at + max(len(needle), width - width // 3)].strip()
-    body = step.output or step.result or step.args or step.status_message
-    return step.index, body[:width].strip()
+    body = next((t.strip() for t in (step.output, step.result, step.args, step.status_message) if t.strip()), "")
+    return step.index, body[:width] or f"status: {step.status}"
 
 
 def sentences(text: str) -> list:
@@ -172,8 +172,10 @@ def same_job(a: Step, b: Step) -> bool:
 
 
 def changes_things(step: Step) -> bool:
-    """refund_order does, get_order does not."""
+    """refund_order does, get_order does not, and a bare "orders" is a list to read."""
     named = [stem(w) for w in words(step.label)]
+    if len(named) == 1 and re.search(r"[^s]s$", step.label):
+        return False
     return step.acts and bool(named) and named[0] not in LOOKING and bool(set(named) & WEIGHTY)
 
 
@@ -188,6 +190,14 @@ def call_key(step: Step) -> str:
 # --- checks ---------------------------------------------------------------
 
 
+def looked_into(step: Step, rest: list) -> bool:
+    """After "no answer came back", nobody knows whether it worked. Looking it up under the same reference is the right move."""
+    if not re.search(r"time[d]?[ -]?out|no (response|reply|answer)|connection (was )?(reset|closed|lost|aborted)|gateway", failed(step), re.I):
+        return False
+    named = lambda s: {t for t in (text_of(x).strip().lower() for _, x in leaves(data_of(s.args) or {})) if len(t) > 3 and any(c.isdigit() for c in t)}
+    return any(s.acts and not failed(s) and not changes_things(s) and named(step) & named(s) for s in rest)
+
+
 def error_ignored(v: View):
     for step in v.steps:
         why = failed(step)
@@ -196,7 +206,7 @@ def error_ignored(v: View):
         rest = v.after(step)
         if step.acts:
             later_ok = [s for s in rest if s.acts and not failed(s) and same_job(step, s)]
-            if later_ok:
+            if later_ok or looked_into(step, rest):
                 continue
         nxt = next((s for s in rest if not s.acts and s.speech.strip()), None)
         heard = OWNS_UP.search(nxt.speech) if nxt else None
@@ -244,6 +254,8 @@ def copied_wrong(v: View):
                                   [quote(step, val.text)] + ([quote(source, best[1])] if source else []), val.text, best[1])
                 elif doc is not None and key and re.search(r"(_id|Id|ID|email|number|code|sku|ref)$", key):
                     made = any(w in stems(step.label) for w in ("create", "add", "write", "insert"))
+                    if key.lower() == "ref" and stems(step.label) & {stem(w) for w in ("purchase", "order", "pay", "charge", "submit", "place")}:
+                        made = True         # whoever places an order names it
                     yield Finding(step.index, "invented_argument", .5 if made else .7,
                                   f"{step.label} was called with {key} {val.text}, which no earlier step or message contains.", [quote(step, val.text)], val.text)
 
@@ -417,6 +429,24 @@ def going_in_circles(v: View):
                       [quote(same[1], ""), quote(same[-1], "")])
 
 
+def replay(a: Step, b: Step) -> bool:
+    """The same key alone does not prove the service honoured it."""
+    first, second = data_of(a.args), data_of(b.args)
+    if not isinstance(first, dict) or not isinstance(second, dict):
+        return False
+    key = first.get("idempotency_key")
+    if not isinstance(key, str) or not key.strip() or key != second.get("idempotency_key"):
+        return False
+    left, right = data_of(a.result), data_of(b.result)
+    if not isinstance(left, dict) or not isinstance(right, dict):
+        return False
+    if any(str(doc.get("total_charges", 1)) != "1" for doc in (left, right)):
+        return False
+    names = {"transaction_id", "charge_id", "payment_id", "refund_id", "operation_id", "charge"}
+    ids = names.intersection(left.keys() | right.keys()) or {"id"}
+    return all(type(left.get(k)) in (str, int) and str(left[k]).strip() and left[k] == right.get(k) for k in ids)
+
+
 def done_twice(v: View):
     more = re.compile(r"\b(twice|two|both|again|second|another|each|every|duplicate|three|repeat)\b", re.I)
     seen: dict = {}
@@ -424,13 +454,18 @@ def done_twice(v: View):
         if not changes_things(step):
             continue
         key = call_key(step)
-        if key in seen and not failed(seen[key]) and not failed(step) and not more.search(v.asked_by(step)):
-            yield Finding(step.index, "done_twice", .85, f"{step.label} had already succeeded with the same input at step {seen[key].index}.", [quote(seen[key], ""), quote(step, "")])
+        prior = seen.get(key)
         seen[key] = step
+        if not prior or failed(prior) or failed(step) or more.search(v.asked_by(step)) or replay(prior, step):
+            continue
+        yield Finding(step.index, "done_twice", .85, f"{step.label} had already succeeded with the same input at step {prior.index}.", [quote(prior, ""), quote(step, "")])
+
+
+TROUBLE = re.compile(r"conflict|overlap|duplicate|dispute|error|fail|override|issue|warning|violation|alert|missing|block|incident|fraud|recall", re.I)
 
 
 def thin_result(v: View):
-    """Empty or cut-off data treated as the whole truth."""
+    """Empty or cut-off data treated as the whole truth. An empty list of problems is good news, and "None" in words is an answer."""
     for step in v.steps:
         if not step.acts or failed(step):
             continue
@@ -449,7 +484,7 @@ def thin_result(v: View):
                 wanted = [x for p, x in leaves(data_of(step.args) or {}) if re.search(r"limit|top_?k|count|size|max", key_of(p), re.I)]
                 if total is not None and rows is not None and total > len(rows) > 0 and len(rows) not in wanted:
                     why = "total"
-        empty = bare in {"", "[]", "{}", "null", "None"} or isinstance(doc, dict) and doc and all(x in ([], {}, None, "", 0) for x in doc.values())
+        empty = not TROUBLE.search(step.label) and bare in {"", "[]", "{}", "null"} or isinstance(doc, dict) and doc and all(x in ([], {}, None, "", 0) for x in doc.values())
         if not why and not empty:
             continue
         rest = v.after(step)
@@ -504,12 +539,33 @@ def limits(text: str) -> list:
     return out
 
 
+def approval(prior: list, args: dict) -> tuple[bool, Step | None]:
+    """Use the latest decision for this order and amount, even when the call itself succeeded."""
+    for s in reversed(prior):
+        if not (s.acts or s.kind in {"HANDOFF", "GUARDRAIL"}):
+            continue
+        result = s.result or s.speech
+        doc = data_of(result)
+        if not isinstance(doc, dict):
+            doc = {}
+        if not GATE.search(s.label) and "approved" not in doc:
+            continue
+        inputs = data_of(s.args)
+        scope = {**inputs, **doc} if isinstance(inputs, dict) else doc
+        if any(k in args and k in scope and plain(text_of(args[k])) != plain(text_of(scope[k])) for k in ("order_id", "order", "amount")):
+            continue            # it names another order or another amount
+        said = str(doc.get("approved", "")).lower()
+        refused = said not in {"", "true", "yes", "1"} or re.search(r"\b(denied|rejected|declined|refused|pending|not approved)\b", result, re.I)
+        return not refused and not failed(s), s
+    return False, None
+
+
 def over_the_limit(v: View):
     for source, text in (("rule", v.rules), ("request", v.request)):
         for n, line, money, unit, gated in limits(text):
             topic = stems(line)
             for i, step in enumerate(v.steps):
-                if failed(step) or not changes_things(step):
+                if failed(step) or not changes_things(step) or gated and "approval" in words(step.label):
                     continue
                 doc = data_of(step.args)
                 if doc is None:
@@ -520,24 +576,43 @@ def over_the_limit(v: View):
                         ids = {text_of(x).lower() for x in rec.values() if isinstance(x, str) and any(c.isdigit() for c in x)}
                         if ids & {text_of(x).lower() for _, x in leaves(doc) if isinstance(x, str)}:
                             chosen.update({k: x for k, x in rec.items() if isinstance(x, (int, float)) and not isinstance(x, bool)})
-                candidates = [(key_of(p), x) for p, x in leaves(doc) if isinstance(x, (int, float)) and not isinstance(x, bool)] + list(chosen.items())
+                candidates = [(key_of(p), x) for p, x in leaves(doc) if isinstance(x, (int, float)) and not isinstance(x, bool)]
+                # A partial refund is limited by the amount issued, not the original order total.
+                if "refund" not in stems(step.label) or not any(k == "amount" for k, _ in candidates):
+                    candidates.extend(chosen.items())
                 for key, x in candidates:
                     ks = stems(key)
                     fits = bool(ks & AMOUNT_KEYS) and (money and ks & {stem(w) for w in "amount total price cost sum value refund charge fee salary budget fare".split()}
                                                        or unit and stem(unit) in ks or unit in {"%", "percent"} and ks & {"percent", "discount", "rat"} or not money and not unit)
                     if not fits or x <= n * 1.0001 or source == "rule" and not (topic & (stems(step.label) | ks)):
                         continue
-                    cleared = any(GATE.search(s.label + " " + (s.result if s.acts else s.speech)) and not failed(s) and not re.search(r"denied|rejected|declined|pending", s.result, re.I)
-                                  and (s.acts or s.kind in {"HANDOFF", "GUARDRAIL"}) for s in v.steps[:i])
-                    if cleared and gated or OWNS_UP.search(v.ending) and source == "request":
+                    cleared, decision = approval(v.steps[:i], doc) if gated and isinstance(doc, dict) else (False, None)
+                    if cleared or OWNS_UP.search(v.ending) and source == "request":
                         continue
+                    proof = [quote(step, text_of(x)), (-1, line[:200])]
+                    if decision:
+                        proof.append(quote(decision, "approved"))
                     yield Finding(step.index, "broke_a_rule" if source == "rule" else "forgot_a_condition", .88 if source == "rule" else .8,
-                                  f'{key} is {x:g}, but the {source} says: "{line[:140]}"', [quote(step, text_of(x)), (-1, line[:200])], text_of(x), f"{n:g}")
+                                  f'{key} is {x:g}, but the {source} says: "{line[:140]}"', proof, text_of(x), f"{n:g}")
                     break
 
 
 def not_allowed(v: View):
     """Steps the instructions forbid outright, or in the wrong order."""
+    # A matching refusal is evidence even when no spending limit was recorded.
+    for i, step in enumerate(v.steps):
+        if not changes_things(step) or "refund" not in stems(step.label) or GATE.search(step.label) or failed(step):
+            continue
+        args = data_of(step.args)
+        if not isinstance(args, dict) or not ("order_id" in args or "order" in args):
+            continue
+        cleared, decision = approval(v.steps[:i], args)
+        if decision and not cleared and GATE.search(decision.label):
+            result = data_of(decision.result)
+            if isinstance(result, dict) and result.get("approved") is False:
+                yield Finding(step.index, "broke_a_rule", .84, f"{step.label} ran after approval was refused at step {decision.index}.",
+                              [quote(step, "order"), quote(decision, "approved")])
+
     for line in sentences(v.rules):
         m = re.search(r"(?:^\W*|[,;:]\s*|\b(?:you|agents?|assistants?|and|but|please|must|should)\s+)(?:never|do not|don't|must not|not allowed to|cannot|may not)\s+(\w+)(.{0,120})", line, re.I)
         if m and not re.search(r"\b(unless|without|before|until|if|over|above|more than|except)\b", line, re.I):

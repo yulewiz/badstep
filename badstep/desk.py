@@ -4,12 +4,16 @@ from __future__ import annotations
 
 import hashlib
 import json
+import re
 from dataclasses import dataclass, field
+from difflib import SequenceMatcher
+from itertools import zip_longest
 
 from .db import TrajectDB, quoted
-from .facts import stems
+from .facts import key_of, leaves, stems
 from .find import Verdict
-from .model import Run, parsed
+from .model import Run, Step, data_of, parsed, text_of
+from .rules import failed
 
 NAME = "badstep"
 
@@ -20,8 +24,9 @@ class Split:
     step: int | None          # step of the bad run where the two part ways
     bad_did: str
     good_did: str
-    how: str                  # path | outcome | input
+    how: str                  # path | input | outcome | answer
     then: list = field(default_factory=list)   # what the healthy run did from there on
+    good_step: int | None = None
 
 
 def alike(a: Run, b: Run) -> float:
@@ -38,8 +43,38 @@ def healthy_twin(run: Run, others: list, verdicts: dict, floor: float = .35) -> 
     return best[1] if best[0] >= floor else None
 
 
-def split(db: TrajectDB, bad: Run, good: Run, accused: int | None = None) -> Split | None:
-    """TrajectDB lines the two runs up; we read off where they stop agreeing."""
+def moves(run: Run) -> list:
+    """What each step did, without its wording: the tool, where every input came from, and what kind of result came back.
+
+    Two runs for two customers never share an order number. They do share "the number the customer gave"."""
+    known, out = [("the request", (run.opening("user") + "\n" + run.opening("system")).lower())], []
+    for s in run.steps:
+        inputs = []
+        if s.acts:
+            doc = data_of(s.args)
+            for path, x in leaves(doc) if doc is not None else [((), s.args)]:
+                if key_of(path).lower() in {"timestamp", "request_id", "trace_id", "nonce", "idempotency_key"}:
+                    continue
+                word = text_of(x).strip().lower()
+                here = re.compile(rf"(?<![\w.-]){re.escape(word)}(?![\w-])") if word else None
+                inputs.append((key_of(path), next((name for name, body in known if here and here.search(body)), word)))
+        out.append(((s.kind, s.label if s.acts else ""), tuple(sorted(inputs)),
+                    "error" if failed(s) else "nothing" if s.acts and s.result.strip() in {"", "[]", "{}", "null"} else "something"))
+        known.append((s.label, (s.result or s.output).lower()))
+    return out
+
+
+def local_pairs(bad: Run, good: Run):
+    """Keep the matching prefix even if a later retry makes a longer match."""
+    left, right = moves(bad), moves(good)
+    start = next((n for n, (a, b) in enumerate(zip(left, right)) if a != b), min(len(left), len(right)))
+    yield from zip(bad.steps[:start], good.steps[:start])
+    match = SequenceMatcher(None, left[start:], right[start:], autojunk=False)
+    for _, i, end, j, stop in match.get_opcodes():
+        yield from zip_longest(bad.steps[start + i: start + end], good.steps[start + j: start + stop])
+
+
+def db_pairs(db: TrajectDB, bad: Run, good: Run):
     answer = db.post("/api/v1/query", {"query": f"DIFF TRAJECTORIES {quoted(bad.trace_id)} VS {quoted(good.trace_id)}"})
     rows = (answer.get("detail") or {}).get("diffs") or []
     order = lambda run: sorted(([run.root] if run.root else []) + run.steps, key=lambda s: (s.index, s.start_ns))
@@ -48,30 +83,41 @@ def split(db: TrajectDB, bad: Run, good: Run, accused: int | None = None) -> Spl
     def at(steps, position):
         return steps[position] if isinstance(position, int) and 0 <= position < len(steps) else None
 
-    def did(step):
-        return f"{step.label}: {step.args or step.output or step.result}" if step else "nothing"
-
-    found = {}
     for row in rows:
         a, b = at(left, row.get("step_a")), at(right, row.get("step_b"))
-        if a is bad.root or b is good.root:
+        if (a and a is bad.root) or (b and b is good.root):
             continue
-        op, detail = row.get("op"), str(row.get("detail"))
-        if op not in {"SAME", "CHANGED"}:
-            found.setdefault("path", (a, b))
-        elif op == "CHANGED" and " -> " in detail and detail.split("status ")[-1].split(",")[0].split(" -> ")[0] != detail.split(" -> ")[-1].split(",")[0]:
-            found.setdefault("outcome", (a, b))
-        if a is not None and a.index == accused:
-            found.setdefault("input", (a, b))
-    for how in ("input", "path", "outcome"):
-        if how in found and any(found[how]):
-            a, b = found[how]
-            one, two = did(a), did(b)
-            if one == two:      # the same act, so the difference is what came back
-                one, two = (f"{x[:120]} -> {s.result or s.status_message or 'nothing'}" for x, s in ((one, a), (two, b)))
-            if one != two:
-                rest = right[right.index(b):] if b in right else []
-                return Split(good.trace_id, a.index if a else None, one[:320], two[:320], how, [s.label for s in rest])
+        if a or b:
+            yield a, b
+
+
+def did(s: Step | None) -> str:
+    if not s:
+        return "nothing"
+    result = " ".join(filter(None, (s.status_message, s.result, s.output if s.output != s.result else "")))
+    return f"{s.label}: {s.args[:150]} -> {result[:150] or s.status}" if s.acts else f"{s.label}: {result[:300]}"
+
+
+def split(db: TrajectDB | None, bad: Run, good: Run) -> Split | None:
+    """The first difference in what the two runs did. The verdict never chooses it."""
+    pairs = db_pairs(db, bad, good) if db is not None else local_pairs(bad, good)
+    left, right = dict(zip(map(id, bad.steps), moves(bad))), dict(zip(map(id, good.steps), moves(good)))
+    for a, b in pairs:
+        how = "path"
+        if a and b:
+            one, two = left[id(a)], right[id(b)]
+            if one == two:
+                continue
+            if one[0] == two[0]:
+                how = "input" if one[1] != two[1] else "outcome"
+        # An omission is visible just before the next bad step, or at the end.
+        pos = bad.steps.index(a) if a else good.steps.index(b)
+        anchor = a or (bad.steps[pos] if pos < len(bad.steps) else None)
+        rest = good.steps[good.steps.index(b) if b else pos:]
+        return Split(good.trace_id, anchor.index if anchor else None, did(a), did(b), how, [s.label for s in rest], b.index if b else None)
+    a, b = bad.last_word, good.last_word        # the same work, so only the answer can differ
+    if a and b and a.speech.strip() != b.speech.strip():
+        return Split(good.trace_id, a.index, did(a), did(b), "answer", [b.label], b.index)
     return None
 
 

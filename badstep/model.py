@@ -304,12 +304,14 @@ def step_from_span(row: dict, fallback_index: int) -> Step:
     tool = str(get("tool_name", "tool.name", "gen_ai.tool.name"))
     if kind == "CUSTOM" and tool:
         kind = "TOOL"
+    acts = bool(tool) or kind in ACTING      # what goes into a tool or a retriever is a question, what comes out is a result
+    papers = [text_of(attrs[k]) for k in sorted((k for k in attrs if re.fullmatch(r"retrieval\.documents\.\d+\.document\.content", k)), key=lambda k: int(k.split(".")[2]))]
     index, state = place(row.get("step_index")), row.get("status")
     state = state if isinstance(state, dict) else {"code": state}
     code = str(state.get("code") or "").upper()
     broke = next((facts_of(e.get("attributes")).get("exception.message") for e in row.get("events") or [] if isinstance(e, dict) and e.get("name") == "exception"), "")
     messages = _messages(get("input_messages", "gen_ai.input.messages", default=[])) or said_in(attrs, "llm.input_messages", "gen_ai.input.messages", "gen_ai.prompt")
-    heard = "" if tool or messages else get("input.value", "input_text")
+    heard = "" if acts or messages else get("input.value", "input_text")
     if heard:
         messages = [m for m in _messages(heard) if "content" in m] or [{"role": "unknown", "content": text_of(heard)}]
     answers = [text_of(m.get("content")) for m in said_in(attrs, "llm.output_messages", "gen_ai.output.messages", "gen_ai.completion")]
@@ -323,9 +325,9 @@ def step_from_span(row: dict, fallback_index: int) -> Step:
         status=STATES.get(code, code),
         status_message=text_of(get("status_message", "error_message", "exception.message") or state.get("message") or broke),
         messages=messages,
-        output=text_of(get("output_text", "output.value" if not tool else "output_text", "gen_ai.output.messages") or "\n".join(a for a in answers if a)),
-        args=text_of(get("tool_args", "tool.arguments", "gen_ai.tool.call.arguments", "input.value" if tool else "tool_args")),
-        result=text_of(get("tool_result", "tool.result", "gen_ai.tool.call.result", "output.value" if tool else "tool_result")),
+        output=text_of(get("output_text", "output.value" if not acts else "output_text", "gen_ai.output.messages") or "\n".join(a for a in answers if a)),
+        args=text_of(get("tool_args", "tool.arguments", "gen_ai.tool.call.arguments", *(("input.value", "input_text") if acts else ()))),
+        result=text_of(get("tool_result", "tool.result", "gen_ai.tool.call.result", *(("output.value", "output_text", "retrieval.documents") if acts else ())) or "\n".join(papers)),
         parent=row.get("parent_span_id") or None,
         start_ns=int(row.get("start_ns") or nanos(_first(row, *CLOCKS))),
         attributes=attrs,

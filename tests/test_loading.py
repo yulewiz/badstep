@@ -93,6 +93,17 @@ class Loading(unittest.TestCase):
         for document in ({}, [], "", {"spans": []}, {"error": "no such project"}):
             self.assertEqual(load_runs(document), [])
 
+    def test_what_a_retriever_found_is_its_result(self):
+        """Read as empty, it made healthy runs look as if they had worked without data."""
+        ask = {"trace_id": "r", "span_id": "a", "step_index": 1, "kind": "LLM", "input_messages": [{"role": "user", "content": "What is the fee?"}], "output_text": "I will look."}
+        end = {"trace_id": "r", "span_id": "c", "step_index": 3, "kind": "LLM", "output_text": "The fee is 12 EUR."}
+        for found in ({"output_text": "The fee is 12 EUR."}, {"attributes": {"input.value": "fee", "output.value": "The fee is 12 EUR."}},
+                      {"attributes": {"input.value": "fee", "retrieval.documents.0.document.content": "The fee is 12 EUR."}}):
+            run = load_runs([ask, {"trace_id": "r", "span_id": "b", "step_index": 2, "kind": "RETRIEVER", "name": "search", **found}, end])[0]
+            self.assertEqual(run.steps[1].result, "The fee is 12 EUR.")
+            self.assertFalse(judge(run).failed)
+            self.assertEqual(run.request, "What is the fee?")
+
 
 if __name__ == "__main__":
     unittest.main()

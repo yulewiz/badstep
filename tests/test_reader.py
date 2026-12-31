@@ -45,6 +45,13 @@ class Reader(unittest.TestCase):
         v = read(run_of("wrong-id"), Says(blame(2, (2, "ORD-48231"), (0, "ORD-48213")), STANDS))
         self.assertEqual((v.failed, v.step), (True, 2))
 
+    def test_a_step_that_went_fine_is_no_proof(self):
+        """Every good step is recorded as OK. Only an error is worth quoting."""
+        run = run_of("wrong-id")
+        self.assertFalse(holds(run, 2, "OK", own=True))
+        run.steps[1].status = "ERROR"
+        self.assertTrue(holds(run, 2, "ERROR", own=True))
+
     def test_made_up_quote_is_not(self):
         model = Says(blame(2, (2, "ORD-99999")), blame(2, (2, "ORD-77777")))
         v = read(run_of("wrong-id"), model)
