@@ -34,7 +34,10 @@ def judged(args, runs: list) -> list:
         if not args.rules_only:
             print("badstep: no model is set (BADSTEP_MODEL or BADSTEP_COMMAND), using the rules alone", file=sys.stderr)
         return [judge(r, args.sure, args.blame) for r in runs]
-    learned = "" if args.file else desk.advice(desk.lessons(server(args), {r.trace_id for r in runs}))
+    learned = ""
+    if not args.file:           # what a person taught it on any run of this project, not only on the runs judged now
+        db = server(args)
+        learned = desk.advice(desk.lessons(db, set(db.trace_ids(args.project))))
     verdicts = read_all(runs, model, workers=args.workers, blame=args.blame, threshold=args.sure, learned=learned)
     trace.flush()
     return verdicts
