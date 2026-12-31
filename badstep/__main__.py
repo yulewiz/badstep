@@ -28,6 +28,10 @@ def server(args) -> TrajectDB:
     return TrajectDB(args.db, os.environ.get("TRAJECTDB_API_KEY", ""))
 
 
+def progress(done: int, all: int) -> None:
+    print(f"\r{done} of {all} runs read", end="\n" if done == all else "", file=sys.stderr, flush=True)
+
+
 def judged(args, runs: list) -> list:
     model = None if args.rules_only else Model.from_env()
     if model is None:
@@ -38,7 +42,7 @@ def judged(args, runs: list) -> list:
     if not args.file:           # what a person taught it on any run of this project. Without a project, only on the runs at hand
         db = server(args)
         learned = desk.advice(desk.lessons(db, set(db.trace_ids(args.project)) if args.project else {r.trace_id for r in runs}))
-    verdicts = read_all(runs, model, workers=args.workers, blame=args.blame, threshold=args.sure, learned=learned, weight=args.weight)
+    verdicts = read_all(runs, model, workers=args.workers, blame=args.blame, threshold=args.sure, learned=learned, weight=args.weight, told=progress if len(runs) > 1 else None)
     trace.flush()
     return verdicts
 

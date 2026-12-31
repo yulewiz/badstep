@@ -135,6 +135,11 @@ class Reader(unittest.TestCase):
         self.assertTrue(v.failed)
         self.assertIn("rules only", v.note)
 
+    def test_it_says_how_far_it_is(self):
+        heard = []
+        read_all([run_of("wrong-id"), run_of("right-id")], Says(FINE, FINE), workers=1, told=lambda *n: heard.append(n))
+        self.assertEqual(heard, [(1, 2), (2, 2)])
+
     def test_inner_object_is_not_the_verdict(self):
         self.assertTrue(answer_in('ok {"failed": true, "step": 2, "extra": {"failed": false}}')["failed"])
 

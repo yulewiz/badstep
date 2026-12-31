@@ -9,6 +9,7 @@ import shlex
 import subprocess
 import urllib.request
 from concurrent.futures import ThreadPoolExecutor
+from itertools import count
 
 from . import trace
 from .find import SURE_ENOUGH, Verdict, judge
@@ -381,8 +382,14 @@ def accuse(run: Run, model: Model, orders: str, recording: str, known: set, shif
     return Finding(step - shift if step in known else -1, "other", 0.0, f"{' '.join(str(said.get('why') or '').split())} (not proven: no quote held)", [])
 
 
-def read_all(runs: list, model: Model, workers: int = 4, **options) -> list:
+def read_all(runs: list, model: Model, workers: int = 4, told=None, **options) -> list:
+    """`told` hears how many runs are done, a reader needs a while for each."""
+    done = count(1)
+
     def one(run):
-        return read(run, model, spare=True, **options)
+        verdict = read(run, model, spare=True, **options)
+        if told:
+            told(next(done), len(runs))
+        return verdict
     with ThreadPoolExecutor(workers) as pool:
         return list(pool.map(one, runs))
