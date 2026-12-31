@@ -51,6 +51,9 @@ class TrajectDB:
             self.post("/api/v1/spans/batch", {"spans": spans[i: i + 500]})
         self.post("/api/v1/admin/flush", {})
 
+    def projects(self) -> list:
+        return [r["project_id"] for r in self.query("SELECT DISTINCT project_id FROM spans ORDER BY project_id LIMIT 100")]
+
     def trace_ids(self, project: str | None = None) -> list:
         where = f" WHERE project_id = {quoted(project)}" if project else ""
         return [r["trace_id"] for r in self.query(f"SELECT DISTINCT trace_id FROM spans{where} ORDER BY trace_id LIMIT 100000")]

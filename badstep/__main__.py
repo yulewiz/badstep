@@ -21,7 +21,11 @@ def runs_of(args) -> list:
         if not runs:
             raise ValueError(f"no recorded steps found in {args.file}")
         return runs
-    return server(args).runs(args.project)
+    runs = server(args).runs(args.project)
+    if not runs:                # an empty answer looks like a healthy one, so say what is missing
+        there = server(args).projects() if args.project else []
+        raise ValueError(f"project {args.project!r} has no runs. Projects with runs: {', '.join(there)}" if there else f"TrajectDB at {args.db} holds no runs yet. Put some in with: python -m badstep load demo/runs.json")
+    return runs
 
 
 def server(args) -> TrajectDB:
@@ -65,6 +69,8 @@ def one(runs: list, trace_id: str):
 
 def find(args) -> None:
     runs = [r for r in runs_of(args) if not args.trace or r.trace_id.startswith(args.trace)]
+    if not runs:
+        raise ValueError(f"no run starts with {args.trace!r}")
     verdicts = judged(args, runs)
     if args.write_back and not args.file:
         for r, v in zip(runs, verdicts):

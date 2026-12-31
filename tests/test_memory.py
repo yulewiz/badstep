@@ -73,6 +73,25 @@ class Stored(unittest.TestCase):
             self.assertEqual(cli.main(["load", str(here.parent / "demo" / "answers.json")]), 2)
 
 
+class Missing(unittest.TestCase):
+    """No runs is not the same as no failures."""
+
+    def said(self, *argv, projects=()):
+        empty, told = mock.Mock(runs=lambda project: [], projects=lambda: list(projects)), io.StringIO()
+        with mock.patch.object(cli, "server", lambda args: empty), contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(told):
+            self.assertEqual(cli.main([*argv, "--rules-only"]), 2)
+        return told.getvalue()
+
+    def test_an_empty_server(self):
+        self.assertIn("badstep load", self.said("find"))
+
+    def test_a_project_nobody_has(self):
+        self.assertIn("shop, support", self.said("find", "--project", "shpo", projects=("shop", "support")))
+
+    def test_a_run_nobody_has(self):
+        self.assertIn("nobody", self.said("find", "--file", str(Path(__file__).parent / "example.json"), "--trace", "nobody"))
+
+
 class Memory(unittest.TestCase):
     def test_a_lesson_travels_to_a_run_it_was_not_given_on(self):
         heard = []
