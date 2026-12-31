@@ -104,8 +104,19 @@ def block(name: str, body: str) -> str:
     return f"  {name}:\n" + "\n".join("  | " + ln for ln in body.replace("\r", "").split("\n"))
 
 
+def longest(texts: set, budget: int) -> int:
+    """How long one piece may be so that all of them fit. Short ones leave their share to the long ones."""
+    sizes = sorted(map(len, texts))
+    for n, size in enumerate(sizes):
+        share = budget // (len(sizes) - n)
+        if size > share:
+            return max(700, min(12000, share))
+        budget -= size
+    return 12000
+
+
 def written_out(run: Run, budget: int = 160000) -> str:
-    each = max(700, min(12000, budget // max(1, 2 * len(run.steps))))
+    each = longest({t for s in run.steps for t in (s.args, s.result, s.output, s.status_message, *(text_of(m.get("content")) for m in s.messages)) if t}, budget)
     shift = numbering(run)
     rules, request = run.opening("system"), run.opening("user")
     last = run.last_word
@@ -265,12 +276,16 @@ def decide(run: Run, model: Model, blame: str = "tool", threshold: float = SURE_
         task += "\n\nThe recording is preceded by points a simple checker flagged. It is often wrong, so check each one yourself."
     tips = "POINTS TO CHECK\n" + listed(hints, shift) + "\n\n" if hints else ""
     task += learned
-    cleared: list = []
+    cleared, note = [], ""
     for _ in range(looks):
         fell = "ACCUSATIONS THAT WERE EXAMINED AND FELL\n" + listed(cleared, shift) + "\n\n" if cleared else ""
         again = "\n\nThe accusations listed as examined fell. Do not repeat them. Is there a different, provable mistake?" if cleared else ""
         f = accuse(run, model, task + again, tips + fell + recording, known, shift)
         if f is None:
+            break
+        if not f.quotes:
+            note = f"the reader suspected step {f.step} but could not quote it, so this run needs a person"
+            cleared.append(f)
             break
         if defend and f.sure >= threshold:
             reply = asked(model, DEFENCE.format() + LAYOUT, f"THE ACCUSATION, step {f.step + shift}: {' '.join(f.say.split())}\n\n{recording}", "reader.defend")
@@ -286,7 +301,7 @@ def decide(run: Run, model: Model, blame: str = "tool", threshold: float = SURE_
             return Verdict(run.trace_id, True, f.step, f, cleared + hints)
         cleared.append(f)
         break
-    return Verdict(run.trace_id, False, others=cleared + hints)
+    return Verdict(run.trace_id, False, others=cleared + hints, note=note)
 
 
 def listed(found: list, shift: int) -> str:
@@ -295,7 +310,7 @@ def listed(found: list, shift: int) -> str:
 
 
 def accuse(run: Run, model: Model, orders: str, recording: str, known: set, shift: int) -> Finding | None:
-    """One accusation whose quotes are really in the recording, or None."""
+    """One accusation whose quotes are really in the recording. Without quotes when none held twice, None when the run looks healthy."""
     note = ""
     for _ in range(2):
         said = asked(model, orders + note, recording, "reader.accuse")
@@ -315,7 +330,7 @@ def accuse(run: Run, model: Model, orders: str, recording: str, known: set, shif
         lost = [q for q in quotes if q not in true]
         note = "\n\nYour last answer could not be used. " + (f"These quotes are not in the recording: {json.dumps(lost, ensure_ascii=False)[:600]}. " if lost else
                "It had no quote from the step it accused. ") + "Copy words exactly from the accused step itself, or answer that the run is healthy."
-    return None
+    return Finding(step - shift, "other", 0.0, f"{' '.join(str(said.get('why') or '').split())} (not proven: no quote held)", []) if step in known else None
 
 
 def read_all(runs: list, model: Model, workers: int = 4, **options) -> list:

@@ -16,8 +16,11 @@ from .reader import Model, read_all
 
 def runs_of(args) -> list:
     if args.file:
-        with open(args.file, encoding="utf-8") as f:
-            return load_runs(json.load(f))
+        with open(args.file, encoding="utf-8-sig") as f:
+            runs = load_runs(f.read())
+        if not runs:
+            raise ValueError(f"no recorded steps found in {args.file}")
+        return runs
     return server(args).runs(args.project)
 
 

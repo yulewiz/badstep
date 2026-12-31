@@ -47,8 +47,18 @@ class Reader(unittest.TestCase):
 
     def test_made_up_quote_is_not(self):
         model = Says(blame(2, (2, "ORD-99999")), blame(2, (2, "ORD-77777")))
-        self.assertFalse(read(run_of("wrong-id"), model).failed)
+        v = read(run_of("wrong-id"), model)
+        self.assertFalse(v.failed)
         self.assertIn("ORD-99999", model.heard[1][0])
+        self.assertIn("needs a person", v.note)     # thrown away, but not in silence
+
+    def test_a_long_result_is_shown_whole_when_the_run_has_room(self):
+        def run(steps, size):
+            return load_runs([{"trace_id": "a", "span_id": str(n), "step_index": n, "kind": "TOOL", "tool_name": "read", "tool_args": f"page {n}",
+                               "tool_result": f"{n} " + "x" * size + f"\nOnly Northport {n} qualifies\n" + "y" * size} for n in range(1, steps + 1)])[0]
+        text = written_out(run(40, 1500))
+        self.assertTrue(all(f"Only Northport {n} qualifies" in text for n in range(1, 41)))
+        self.assertLess(len(written_out(run(60, 20000))), 200000)
 
     def test_quote_from_another_step_does_not_convict(self):
         self.assertFalse(read(run_of("wrong-id"), Says(blame(1, (0, "refund order")), blame(1, (0, "refund order")))).failed)

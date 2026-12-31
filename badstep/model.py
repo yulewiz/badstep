@@ -5,8 +5,9 @@ from __future__ import annotations
 import json
 import re
 from dataclasses import dataclass, field
+from datetime import datetime, timezone
 from functools import cached_property
-from typing import Any, Iterable
+from typing import Any, Iterable, Iterator
 
 ACTING = {"TOOL", "MCP", "RETRIEVER"}
 SPEAKING = {"LLM", "AGENT", "CHAIN", "HANDOFF"}
@@ -191,41 +192,156 @@ def _messages(value: Any) -> list:
     return [m for m in value or [] if isinstance(m, dict)]
 
 
+# --- recorders do not agree on names ----------------------------------------
+
+STATES = {"2": "ERROR", "STATUS_CODE_ERROR": "ERROR", "FAILED": "ERROR", "FAILURE": "ERROR", "1": "OK", "STATUS_CODE_OK": "OK", "SUCCESS": "OK",
+          "0": "UNSET", "": "UNSET", "STATUS_CODE_UNSET": "UNSET"}
+KIND_NAMES = {"CHAT": "LLM", "TEXT_COMPLETION": "LLM", "GENERATE_CONTENT": "LLM", "GENERATION": "LLM", "EXECUTE_TOOL": "TOOL", "TOOL_CALL": "TOOL",
+              "FUNCTION": "TOOL", "INVOKE_AGENT": "AGENT", "WORKFLOW": "CHAIN", "RETRIEVAL": "RETRIEVER"}
+WRAPPERS = ("resource_spans", "scope_spans", "spans", "steps", "traces", "runs", "rows", "data")
+CLOCKS = ("start_time_unix_nano", "start_time", "started_at", "timestamp")
+
+
+def snake(key: str) -> str:
+    return re.sub(r"(?<=[a-z0-9])([A-Z])", r"_\1", key).lower()
+
+
+def nanos(value: Any) -> int:
+    """Nanoseconds from ISO text or a count of seconds, milli-, micro- or nanoseconds."""
+    try:
+        n = float(value)
+    except (TypeError, ValueError):
+        text = re.sub(r"\.(\d+)", lambda m: "." + (m.group(1) + "000000")[:6], str(value or "").strip().replace("Z", "+00:00"))
+        try:
+            when = datetime.fromisoformat(text)
+        except ValueError:
+            return 0
+        n = (when if when.tzinfo else when.replace(tzinfo=timezone.utc)).timestamp()
+    for size, unit in ((1e11, 10**9), (1e14, 10**6), (1e17, 10**3)):
+        if n < size:
+            return round(n * unit)
+    return int(value)
+
+
+def bare(value: Any) -> Any:
+    """OTLP wraps each value in its type: {"stringValue": "x"}."""
+    if isinstance(value, dict) and len(value) == 1:
+        (kind, inner), = value.items()
+        if kind == "intValue":
+            return int(inner)
+        if kind == "arrayValue":
+            return [bare(v) for v in (inner or {}).get("values", [])]
+        if kind == "kvlistValue":
+            return facts_of((inner or {}).get("values"))
+        if kind in {"stringValue", "boolValue", "doubleValue", "bytesValue"}:
+            return inner
+    return value
+
+
+def facts_of(value: Any) -> dict:
+    value = parsed(value) if isinstance(value, str) else value
+    if isinstance(value, list):
+        return {str(a["key"]): bare(a.get("value")) for a in value if isinstance(a, dict) and "key" in a}
+    return value if isinstance(value, dict) else {}
+
+
+def said_in(attrs: dict, *names: str) -> list:
+    """Messages that were flattened into numbered attributes: llm.input_messages.0.message.role and the like."""
+    found: dict = {}
+    for key, value in attrs.items():
+        for name in names:
+            m = key.startswith(name + ".") and re.fullmatch(r"(\d+)\.(?:message\.)?(role|content)", key[len(name) + 1:])
+            if m:
+                found.setdefault(int(m.group(1)), {})[m.group(2)] = value
+    return [{"role": "unknown", **found[n]} for n in sorted(found)]
+
+
+def rows_of(answer: dict) -> list:
+    """A query answer keeps the column names apart from the values."""
+    rows, columns = answer.get("rows") or [], answer.get("columns") or []
+    if columns and isinstance(rows, list) and rows and isinstance(rows[0], list):
+        names = [c if isinstance(c, str) else c.get("name") for c in columns]
+        return [dict(zip(names, r)) for r in rows]
+    return rows
+
+
+def place(value: Any) -> int | None:
+    """A step number, also when it was written as "step-3"."""
+    m = re.fullmatch(r"\D*(\d+)(?:\.0+)?\D*", str(value))
+    return int(m.group(1)) if m else None
+
+
+def spans_in(document: Any, trace_id: str = "") -> Iterator[dict]:
+    """Every span in the document, however deep it was wrapped, with the names we use."""
+    if isinstance(document, list):
+        for item in document:
+            yield from spans_in(item, trace_id)
+    if not isinstance(document, dict):
+        return
+    row = {snake(k): v for k, v in document.items()}
+    if "step_index" in row:
+        row["step_index"] = place(row["step_index"])
+    own = str(row.get("trace_id") or trace_id or row.get("run_id") or row.get("id") or "")
+    inside = [rows_of(row) if k == "rows" else row[k] for k in WRAPPERS if isinstance(row.get(k), (list, dict))]
+    if row.get("span_id") or not inside and own and not all(isinstance(v, list) for v in row.values()):
+        yield {**row, "trace_id": own or "run"}
+    elif inside:
+        for part in inside:
+            yield from spans_in(part, own)
+    else:                       # {"run-1": [spans], "run-2": [spans]}
+        for name, part in document.items():
+            if isinstance(part, (list, dict)):
+                yield from spans_in(part, str(name))
+
+
 def step_from_span(row: dict, fallback_index: int) -> Step:
-    attrs = row.get("attributes") or {}
-    if isinstance(attrs, str):
-        attrs = parsed(attrs) or {}
+    attrs = facts_of(row.get("attributes"))
     get = lambda *n, default="": _first(row, *n, default=_first(attrs, *n, default=default))
-    kind = str(get("kind", "openinference.span.kind", "span_kind", default="CUSTOM")).upper()
+    kind = str(row.get("kind") or "").upper()
+    if not kind or kind.isdigit() or kind.startswith("SPAN_KIND_") or kind in {"INTERNAL", "CLIENT", "CUSTOM"}:      # what OpenTelemetry calls a kind says nothing here
+        kind = str(_first(attrs, "openinference.span.kind", "fi.span.kind", "gen_ai.span.kind", "span_kind", "gen_ai.operation.name", default="CUSTOM")).upper()
+    kind = KIND_NAMES.get(kind, kind)
     tool = str(get("tool_name", "tool.name", "gen_ai.tool.name"))
-    if kind in {"CUSTOM", "INTERNAL", "CLIENT"} and tool:
+    if kind == "CUSTOM" and tool:
         kind = "TOOL"
-    index = row.get("step_index")
+    index, state = place(row.get("step_index")), row.get("status")
+    state = state if isinstance(state, dict) else {"code": state}
+    code = str(state.get("code") or "").upper()
+    broke = next((facts_of(e.get("attributes")).get("exception.message") for e in row.get("events") or [] if isinstance(e, dict) and e.get("name") == "exception"), "")
+    messages = _messages(get("input_messages", "gen_ai.input.messages", default=[])) or said_in(attrs, "llm.input_messages", "gen_ai.input.messages", "gen_ai.prompt")
+    heard = "" if tool or messages else get("input.value", "input_text")
+    if heard:
+        messages = [m for m in _messages(heard) if "content" in m] or [{"role": "unknown", "content": text_of(heard)}]
+    answers = [text_of(m.get("content")) for m in said_in(attrs, "llm.output_messages", "gen_ai.output.messages", "gen_ai.completion")]
     return Step(
-        index=int(index) if index not in (None, "") else fallback_index,
+        index=fallback_index if index is None else index,
         span_id=str(row.get("span_id") or fallback_index),
         kind=kind,
         name=str(row.get("name") or ""),
         agent=str(get("agent_name", "gen_ai.agent.name")),
         tool=tool,
-        status=str(row.get("status") or "UNSET").upper(),
-        status_message=text_of(get("status_message", "error_message", "exception.message")),
-        messages=_messages(get("input_messages", "gen_ai.input.messages", default=[])),
-        output=text_of(get("output_text", "output.value" if not tool else "output_text", "gen_ai.output.messages")),
+        status=STATES.get(code, code),
+        status_message=text_of(get("status_message", "error_message", "exception.message") or state.get("message") or broke),
+        messages=messages,
+        output=text_of(get("output_text", "output.value" if not tool else "output_text", "gen_ai.output.messages") or "\n".join(a for a in answers if a)),
         args=text_of(get("tool_args", "tool.arguments", "gen_ai.tool.call.arguments", "input.value" if tool else "tool_args")),
         result=text_of(get("tool_result", "tool.result", "gen_ai.tool.call.result", "output.value" if tool else "tool_result")),
         parent=row.get("parent_span_id") or None,
-        start_ns=int(row.get("start_ns") or 0),
-        attributes=attrs if isinstance(attrs, dict) else {},
+        start_ns=int(row.get("start_ns") or nanos(_first(row, *CLOCKS))),
+        attributes=attrs,
     )
 
 
 def runs_from_spans(rows: Iterable[dict]) -> list:
     grouped: dict = {}
     for row in rows:
+        if not row.get("start_ns"):
+            row = {**row, "start_ns": nanos(_first(row, *CLOCKS))}
         grouped.setdefault(str(row.get("trace_id")), []).append(row)
     runs = []
     for trace_id, spans in grouped.items():
+        if len(spans) > 1 and len({str(s.get("step_index")) for s in spans}) == 1:      # TrajectDB answers 0 for every span that came without a number
+            spans = [{k: v for k, v in s.items() if k != "step_index"} for s in spans]
         indexed = all(s.get("step_index") not in (None, "") for s in spans)
         order = (lambda s: (int(s["step_index"]), int(s.get("start_ns") or 0))) if indexed else (
             lambda s: int(s.get("start_ns") or 0))
@@ -240,14 +356,18 @@ def runs_from_spans(rows: Iterable[dict]) -> list:
                 if by_id.get(s.span_id, {}).get("step_index") in (None, ""):
                     s.index = next(n for n in range(last + 1, last + len(taken) + 2) if n not in taken)
                 last = max(last, s.index)
+        opening = [m for s in ([root] if has_children else []) + body for m in s.messages]
+        if opening and opening[0].get("role") == "unknown" and all(m.get("role") != "user" for m in opening):
+            opening[0]["role"] = "user"         # nobody is named, so whoever spoke first asked for the job
         runs.append(Run(trace_id, body, root if has_children else None))
     return runs
 
 
 def load_runs(document: Any) -> list:
-    """Accepts {"spans": [...]}, a bare list of spans, or query rows."""
+    """Accepts spans in a list, one per line, grouped by run, as OpenTelemetry writes them, or as a query returns them."""
     if isinstance(document, str):
-        document = json.loads(document)
-    if isinstance(document, dict):
-        document = document.get("spans") or document.get("rows") or document.get("data") or []
-    return runs_from_spans(document)
+        try:
+            document = json.loads(document)
+        except ValueError:
+            document = [json.loads(line) for line in document.splitlines() if line.strip()]
+    return runs_from_spans(spans_in(document))

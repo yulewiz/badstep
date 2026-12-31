@@ -7,7 +7,7 @@ import urllib.error
 import urllib.parse
 import urllib.request
 
-from .model import load_runs
+from .model import load_runs, rows_of
 
 PAGE = 5000
 # SELECT * leaves the large columns out, so every one we need is named.
@@ -44,12 +44,7 @@ class TrajectDB:
     post = call
 
     def query(self, text: str) -> list:
-        answer = self.post("/api/v1/query", {"query": text})
-        rows, columns = answer.get("rows", []), answer.get("columns", [])
-        if rows and isinstance(rows[0], list):
-            names = [c if isinstance(c, str) else c.get("name") for c in columns]
-            rows = [dict(zip(names, r)) for r in rows]
-        return rows
+        return rows_of(self.post("/api/v1/query", {"query": text}))
 
     def load(self, spans: list) -> None:
         for i in range(0, len(spans), 500):
