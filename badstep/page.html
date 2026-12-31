@@ -14,6 +14,7 @@ button{font:inherit;color:inherit;background:none;border:0;cursor:pointer;text-a
 aside{background:var(--deep);border-right:1px solid var(--line);display:flex;flex-direction:column;height:100vh;position:sticky;top:0}
 aside header{padding:22px 20px 12px}
 h1{font-size:19px;line-height:1.2;margin:0 0 2px;font-weight:700}
+#what{font-size:14px;line-height:1.4;margin:0 0 8px}
 #sum{color:var(--soft);font-size:14px;margin:0}
 #tabs{display:flex;gap:4px;padding:0 14px 10px}
 #tabs button{padding:9px 12px;border-radius:8px;font-size:14px;color:var(--soft);min-height:40px}
@@ -32,6 +33,12 @@ h2{font-size:clamp(25px,3vw,38px);line-height:1.12;margin:0 0 8px;font-weight:70
 #map text{font:13px "Archivo","Segoe UI",system-ui,sans-serif;fill:var(--soft)}
 #map .n{fill:var(--bg);font-weight:700;text-anchor:middle}
 #map a{cursor:pointer}
+.story{display:grid;gap:22px 28px;grid-template-columns:repeat(auto-fit,minmax(230px,1fr));margin:26px 0 0;padding:0}
+.story div{border-top:3px solid var(--track);padding-top:12px}
+.story div.bad{border-color:var(--red)}
+.story h3{font-size:15px;font-weight:600;margin:0 0 6px}
+.story .bad h3{color:var(--red)}
+.story p{margin:0;font-size:18px;line-height:1.42;white-space:pre-wrap;overflow-wrap:anywhere}
 .proof{display:grid;gap:14px;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));margin:22px 0 0}
 .proof div{border-top:2px solid var(--line);padding-top:10px}
 .proof div.bad{border-color:var(--red)}
@@ -51,13 +58,14 @@ li.bad{background:var(--redbg);border-top-color:var(--red);margin-inline:-14px;p
 li.bad>span{color:var(--red);font-weight:700}
 pre{margin:6px 0 0;white-space:pre-wrap;overflow-wrap:anywhere;font:13.5px/1.5 ui-monospace,"Cascadia Mono",Consolas,monospace;color:#c8d4d2;max-height:260px;overflow:auto}
 pre i{font-style:normal;color:var(--soft)}
-mark{background:var(--red);color:#1b0d0a;border-radius:3px;padding:0 2px}
+mark{background:#33413f;color:var(--ink);border-radius:3px;padding:0 2px}
+.bad mark{background:var(--red);color:#1b0d0a}
 @media(max-width:820px){body{display:block}aside{height:auto;position:static;border:0}#runs{max-height:34vh}main{padding:22px 16px 60px}li{grid-template-columns:32px minmax(0,1fr)}}
 </style>
 </head>
 <body>
 <aside>
-  <header><h1>BadStep</h1><p id="sum"></p></header>
+  <header><h1>BadStep</h1><p id="what">Finds the step where an AI agent went wrong.</p><p id="sum"></p></header>
   <div id="tabs"></div>
   <nav id="runs" aria-label="Runs"></nav>
 </aside>
@@ -116,6 +124,27 @@ function words(pre, text, quotes) {
   pre.append(text.slice(at));
 }
 
+// Long text is cut around the words that matter.
+function near(text, quotes, room = 240) {
+  text = text.trim(); if (text.length <= room) return text;
+  const at = Math.max(0, ...quotes.map(q => text.toLowerCase().indexOf(q.toLowerCase()))), from = at < room * .7 ? 0 : at - 60;
+  return (from ? '…' : '') + text.slice(from, from + room).trim() + (from + room < text.length ? '…' : '');
+}
+
+// What was asked, what the agent did, what it said in the end: a wrong step shows as a contradiction between the three.
+// When the wrong step is the last word, what the agent had seen before takes the third place.
+const seen = r => { const s = r.steps[badAt(r)]; return r.steps.some(x => x.i > s.i && x.output && x.kind !== 'TOOL') ? null : r.quotes.find(q => q.i >= 0 && q.i < r.step); };
+function story(r) {
+  const s = r.steps[badAt(r)], said = r.steps.filter(x => x.output && x.kind !== 'TOOL').at(-1), own = r.quotes.filter(q => q.i === r.step).map(q => q.t), box = el('div', {className: 'story'});
+  const cell = (title, text, quotes, hot) => { const p = el('p'); words(p, near(text, quotes), quotes); box.append(el('div', {className: hot ? 'bad' : ''}, el('h3', {textContent: title}), p)); };
+  cell('What it was asked', r.request, r.quotes.filter(q => q.i < 0).map(q => q.t));
+  const parts = [s.args, s.result, s.output, s.error].filter(Boolean), main = parts.find(p => own.some(q => p.toLowerCase().includes(q.toLowerCase()))) || parts[0] || '';
+  const saw = seen(r); if (saw) cell(`What step ${saw.i} had shown`, saw.t, []);
+  cell(`What it ${s.args || s.result ? 'did' : 'said'} at step ${s.i}`, (s.args || s.result ? s.label + '\n' : '') + main, own, true);
+  if (said && said.i > s.i) cell('What it said in the end', said.output, r.quotes.filter(q => q.i === said.i).map(q => q.t));
+  return box;
+}
+
 function show(r, move) {
   now = r; list();
   const m = $('main'); m.replaceChildren();
@@ -124,15 +153,16 @@ function show(r, move) {
   const ways = {path: 'a different step', input: 'a different input', outcome: 'a different result', answer: 'a different answer'};
   const diff = t ? `The first difference is ${where}, ${ways[t.how]}.` : '';
   const map = sv('svg', {id: 'map', role: 'img', 'aria-label': failed ? `Flagged step ${r.step}. ${diff}` : 'Run steps'});
-  m.append(el('p', {className: 'ask', textContent: r.request.length > 420 ? r.request.slice(0, 420) + '…' : r.request}),
-    el('h2', {textContent: failed ? r.why.replace(/(\w)-(?=\w)/g, '$1\u2011') : r.undecided ? 'Not decided. A person should look at this run.' : r.small.length ? 'Nothing here is big enough to call the run failed.' : 'No step has evidence of a failure.'}),
+  if (!failed) m.append(el('p', {className: 'ask', textContent: r.request.length > 420 ? r.request.slice(0, 420) + '…' : r.request}));
+  m.append(el('h2', {textContent: failed ? r.why.replace(/(\w)-(?=\w)/g, '$1\u2011') : r.undecided ? 'Not decided. A person should look at this run.' : r.small.length ? 'Nothing here is big enough to call the run failed.' : 'No step has evidence of a failure.'}),
     el('p', {className: 'meta', textContent: (failed ? `Step ${r.step}, ${r.kind.replaceAll('_', ' ')}, ${Math.min(99, Math.round(r.sure * 100))}% sure${r.weight == null ? '' : `, weight ${r.weight} of 10`}` : `${r.steps.length} steps`) + ` · ${r.id}`}), map);
   if (r.note) m.insertBefore(el('p', {textContent: r.note[0].toUpperCase() + r.note.slice(1)}), map);
   rail(map, r, map.clientWidth || m.clientWidth - 60, true);
   if (failed) {
+    m.insertBefore(story(r), map);
     const p = el('div', {className: 'proof'});
-    for (const q of r.quotes) p.append(el('div', {className: q.i === r.step ? 'bad' : ''}, el('h3', {textContent: q.i < 0 ? 'The task says' : q.i === r.step ? `Step ${q.i} has` : `Step ${q.i} shows`}), el('p', {textContent: /^["“{\[]/.test(q.t) ? q.t : `“${q.t}”`})));
-    m.append(p);
+    for (const q of r.quotes.filter(q => q.i >= 0 && q.i !== r.step && q !== seen(r))) p.append(el('div', {className: q.i === r.step ? 'bad' : ''}, el('h3', {textContent: q.i < 0 ? 'The task says' : q.i === r.step ? `Step ${q.i} has` : `Step ${q.i} shows`}), el('p', {textContent: /^["“{\[]/.test(q.t) ? q.t : `“${q.t}”`})));
+    if (p.children.length) m.append(p);
     if (D.live) m.append(ask(r));
   }
   if (t) {
@@ -141,7 +171,8 @@ function show(r, move) {
       el('div', {className: 'proof'}, side(`This run did, ${where}`, t.bad), side('The other run did' + (t.good_step == null ? '' : `, at step ${t.good_step}`), t.good))));
   }
   if (r.small.length) m.append(el('section', {}, el('h3', {textContent: r.small.length > 1 ? 'Small remarks' : 'A small remark'}), ...r.small.map(o => el('p', {textContent: `Step ${o.i}, weight ${o.weight} of 10. ${o.why}`}))));
-  const ol = el('ol');
+  const ol = el('ol'), task = el('pre', {tabIndex: 0}); words(task, r.request, r.quotes.filter(q => q.i < 0).map(q => q.t));
+  ol.append(el('li', {}, el('span', {textContent: 0}), el('div', {}, el('h4', {textContent: 'the task'}), task)));
   for (const s of r.steps) {
     const box = el('div', {}, el('h4', {textContent: s.label}, el('small', {textContent: [s.kind.toLowerCase(), s.agent].filter(Boolean).join(', ')})));
     const qs = r.quotes.filter(q => q.i === s.i).map(q => q.t);
