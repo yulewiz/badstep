@@ -122,28 +122,36 @@ Recorded text is treated as evidence, never as orders. A line in a tool result t
 
 ## How well it works
 
-Measured on 30 and 31 December 2026 with GPT 6.3 as the reader, at medium effort. Each set was read by a version that had not seen it before, except
-where the table says so. A step counts as exact when it is one of the accepted answers.
+Measured on 31 December 2026 with GPT 6.3 as the reader, at medium effort. A step counts as exact when it is one of the accepted answers.
 
 | Runs | Failures found | Exact step | False alarms |
 |---|---|---|---|
-| 80 synthetic runs, answers kept hidden | 49 of 50 | 48 of 50 | 1 of 30 |
-| 64 synthetic runs, many healthy ones made to look broken | 31 of 32 | 30 of 32 | 1 of 32 |
-| 60 synthetic runs written by another model to fool this tool | 38 of 38 | 36 of 38 | 4 of 22 |
-| the same 60 runs again, after the last fix | 38 of 38 | 37 of 38 | 2 of 22 |
-| 64 newer synthetic runs, also written by another model, after the last fix | 29 of 30 | 29 of 30 | 1 of 34 |
-| 126 real runs, [Who&When](https://github.com/ag2ai/Agents_Failure_Attribution), short | 117 of 126 | 47 of 126 | no healthy runs in the set |
-| 58 real runs, Who&When, long web tasks | 54 of 58 | 13 of 58 | no healthy runs in the set |
+| **48 long runs BadStep had never seen**, 16 to 41 steps each, written by another model, read once | **24 of 24** | **24 of 24** | **1 of 24** |
+| 48 earlier long runs, used to build the weight | 24 of 24 | 23 of 24 | 3 of 24 |
+| 60 short runs written to fool this tool, used to improve the defence | 38 of 38 | 37 of 38 | 0 of 22 |
+| 64 more short runs, used once to choose between two texts of the defence | 29 of 30 | 29 of 30 | 1 of 34 |
+| **40 long runs BadStep had never seen, all healthy**, 18 to 33 steps, written by GPT 6.3, read once | no failures in the set | | **0 of 40** |
+| 126 real runs, [Who&When](https://github.com/ag2ai/Agents_Failure_Attribution), short | 110 of 126 | 48 of 126 | no healthy runs in the set |
+| 58 real runs, Who&When, long web tasks | 53 of 58 | 13 of 58 | no healthy runs in the set |
+
+What the weight changed: the version before it read the first set on the same day. It found the same 24 failures at the same 24 steps, and accused 7 of
+the 24 healthy runs instead of 1. On the real runs it found 171 of 184 failures where this version finds 163, with 60 exact steps against 61.
+
+The fifth set was read with the final code, the other rows with the version we froze before the first set was opened. After that we only made the rules more
+careful. We then read the first four sets again with the final code: 115 of 116 failures found, 113 at the exact step, 4 false alarms on 104 healthy runs.
+One or two verdicts in a set can come out differently from one reading to the next.
 
 Some things to keep in mind:
 
-- The first two sets were written by the same model family that read them, which makes them easier.
-- Two readings of the newest set gave the same numbers. The version before the fix raised no false alarm there, and that set also helped us choose
-  between two versions of the fix.
+- All runs but the last two sets were written by models. We wrote none of the 48 new ones ourselves, and their author checked them without a second pair
+  of eyes. The fifth set comes from the same model that reads it here, which may make it easier.
+- Which healthy runs count as false alarms can be argued. In the second set, a second model found that some of the accused "healthy" runs did contain a
+  small mistake. That is where the weight came from.
 - Long web tasks are still hard. BadStep often points at the made-up final answer, while the people who labelled the runs point at the search that went
   wrong much earlier.
-
-The rules alone found 9 of 38 in the third set, with 1 false alarm in 22 healthy runs.
+- The rules alone find little: 9 of 38 in the third set, 3 of 24 in the first. They are there to hand the reader hints and to work without a model. After
+  the first set was read, we corrected seven of their habits on it. They had accused 7 of its healthy runs, now none.
+  On the fifth set they accuse 2 of 40.
 
 ## Which step gets the blame
 
