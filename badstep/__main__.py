@@ -16,8 +16,13 @@ from .reader import WEIGHT, Model, read_all
 
 def runs_of(args) -> list:
     if args.file:
-        with open(args.file, encoding="utf-8-sig") as f:
-            runs = load_runs(f.read())
+        found = [args.file]
+        if os.path.isdir(args.file):
+            found = sorted(os.path.join(args.file, n) for n in os.listdir(args.file) if n.endswith((".json", ".jsonl")))
+        runs = []
+        for path in found:
+            with open(path, encoding="utf-8-sig", errors="replace") as f:
+                runs += load_runs(f.read())
         if not runs:
             raise ValueError(f"no recorded steps found in {args.file}")
         return runs
@@ -213,7 +218,7 @@ def main(argv: list | None = None) -> int:
     p.add_argument("--version", action="version", version=__version__)
     common = argparse.ArgumentParser(add_help=False)
     common.add_argument("--db", default=os.environ.get("TRAJECTDB_URL", "http://127.0.0.1:4318"), help="TrajectDB address")
-    common.add_argument("--file", help="read spans from a JSON file instead of a server")
+    common.add_argument("--file", help="read a recording from a file, or every recording in a folder, instead of a server")
     common.add_argument("--project")
     common.add_argument("--rules-only", action="store_true", help="do not ask a model")
     common.add_argument("--sure", type=float, default=SURE_ENOUGH, help="stay silent below this confidence")

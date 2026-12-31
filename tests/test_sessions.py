@@ -1,8 +1,12 @@
 """Local session logs, read through the same entry point as --file."""
 
+import argparse
 import json
+import os
+import tempfile
 import unittest
 
+from badstep.__main__ import runs_of
 from badstep.model import load_runs
 
 CLAUDE = """
@@ -78,6 +82,13 @@ class Sessions(unittest.TestCase):
         run, = load_runs("""{"type":"user","sessionId":"cc","agentId":"helper","isSidechain":true,"message":{"content":"Count the files."}}
 {"type":"assistant","sessionId":"cc","agentId":"helper","isSidechain":true,"message":{"content":[{"type":"text","text":"Four."}]}}""")
         self.assertEqual((run.trace_id, run.opening("user"), [s.speech for s in run.steps]), ("helper", "Count the files.", ["Four."]))
+
+    def test_a_folder(self):
+        with tempfile.TemporaryDirectory() as folder:
+            for name, text in (("a.jsonl", CLAUDE), ("b.jsonl", CODEX), ("notes.txt", "no recording")):
+                with open(os.path.join(folder, name), "w", encoding="utf-8") as f:
+                    f.write(text)
+            self.assertEqual([r.trace_id for r in runs_of(argparse.Namespace(file=folder))], ["cc", "cx"])
 
     def test_old_span(self):
         run, = load_runs('{"trace_id":"old","span_id":"s","kind":"LLM","output_text":"Hello","sessionId":"extra"}')

@@ -48,8 +48,19 @@ python -m badstep serve                 # then open http://127.0.0.1:8790
 ### Which recordings it reads
 
 Runs from a TrajectDB server, however they got there: sent as trajectories or through OpenTelemetry. With `--file` it also reads a TrajectDB export (JSON or one
-span per line), OpenTelemetry JSON, spans grouped by run, and query results with their columns apart. OpenInference and `gen_ai` attribute names are
+span per line), OpenTelemetry JSON, spans grouped by run, and query results with their columns apart. Give it a folder and it reads every file in it. OpenInference and `gen_ai` attribute names are
 understood. A recording without step numbers is numbered by time. If a file holds no steps, BadStep says so instead of calling every run healthy.
+
+### Try it on your own coding agent
+
+Claude Code and Codex keep every session as a file on your computer. BadStep reads those files as they are:
+
+```
+python -m badstep page --file ~/.claude/projects/<project>/<session>.jsonl --rules-only --no-tracing --out session.html
+python -m badstep find --file ~/.codex/sessions/2026/12/31 --rules-only --no-tracing
+```
+
+Both commands work on your computer alone. With a reader connected (next section) the session is sent to that model.
 
 ## Give it a reader
 

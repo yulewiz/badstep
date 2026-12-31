@@ -110,6 +110,7 @@ def session_spans(text: str) -> list | None:
     def add(kind: str, timestamp, **fields) -> dict:
         index = len(spans) + 1
         span = dict(trace_id=session, span_id=str(index), step_index=index, timestamp=timestamp,
+                    agent_name="Codex" if events is _codex else "Claude Code",
                     kind=kind, input_messages=pending[:], **fields)
         pending.clear()
         spans.append(span)
@@ -135,7 +136,7 @@ def session_spans(text: str) -> list | None:
                 if not body.strip():
                     continue
                 if role == "assistant":
-                    add("LLM", row.get("timestamp"), output_text=body)
+                    add("LLM", row.get("timestamp"), name="message", output_text=body)
                 elif role in ("user", "system", "developer"):
                     if role == "user" and not spans and any(m["role"] == "user" for m in pending):
                         add("INPUT", None)
