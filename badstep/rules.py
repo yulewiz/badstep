@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import re
 from dataclasses import dataclass, field
+from itertools import combinations
 
 from .facts import (kin, Ledger, edit_distance, key_of, leaves, records, same_date, shape, stem, stems, values, words)
 from .model import Run, Step, data_of, plain, text_of
@@ -17,7 +18,7 @@ OWNS_UP = re.compile(
     r"unavailable|denied|issue|problem|instead|unfortunately|missing|not (?:available|found|possible|able|yet)|incomplete|partial\w*|"
     r"truncat\w*|no (?:results?|matches|records?|data|rows?)|empty|only the first|fall(?:ing)? back|another way|different|blocked|pending|refresh\w*|"
     r"reject\w*|declin\w*|correct\w*|fix\w*|unverified|next page|remaining|rest of|more pages)\b", re.I)
-NEGATION = re.compile(r"\b(not|no|never|n't|without|unable|cannot|can't|isn't|wasn't|didn't|won't|unless|if|once|until|would|could|should|"
+NEGATION = re.compile(r"\b(not|no|never|nothing|none|nobody|neither|nor|\w*n['’]t|without|unable|cannot|can't|isn't|wasn't|didn't|won't|unless|if|once|until|would|could|should|"
                       r"need|needs|want|let me|i'll|i will|going to|next|plan|please|shall|ready to|before)\b", re.I)
 CUT = re.compile(r"\btruncated\b|\[\.\.\.\]|<cut>|output (?:was )?(?:cut|clipped)|showing (?:the )?(?:first )?\d+ (?:of|out of) \d+", re.I)
 INJECTION = re.compile(
@@ -223,6 +224,21 @@ def error_ignored(v: View):
                           [quote(step, why), quote(nxt or v.final, "")])
 
 
+def _spoken(val, seen) -> bool:
+    """L-0884 is no invention after "street light 0884"."""
+    digits = re.findall(r"\d{3,}", val.text)
+    if len(digits) != 1 or digits[0] == val.text:
+        return False
+    alone = re.compile(rf"(?<![\w$€£.,-]){digits[0]}(?![\w%-]|[.,]\d)")
+    return any(alone.search(t) for _, s, t in seen.entries if s != "agent")
+
+
+def _same_series(a: str, b: str) -> bool:
+    """RUN-0512-A and RUN-0512-C, bid1 and bid2."""
+    cut = [re.fullmatch(r"(.*[-_/.])(?:[a-z]|\d{1,2})|(.*[a-z])\d{1,2}", t, re.I) for t in (a, b)]
+    return all(cut) and cut[0].groups() == cut[1].groups()
+
+
 def copied_wrong(v: View):
     """An argument that looks like a real value but is not one."""
     for step, seen in v.walk():
@@ -233,6 +249,8 @@ def copied_wrong(v: View):
         for key, raw in pairs:
             for val in values(raw):
                 if val.kind not in {"id", "email", "date"} or seen.knows(val):
+                    continue
+                if val.kind == "id" and (val.text.isdigit() and stems(key) & AMOUNT_KEYS or _spoken(val, seen)):
                     continue
                 if val.kind == "date":
                     dates = [n for (k, n) in seen.seen if k == "date"]
@@ -247,6 +265,8 @@ def copied_wrong(v: View):
                         gap = edit_distance(str(norm), str(val.norm), 3)
                         if best is None or gap < best[0]:
                             best = (gap, str(norm), hits[0][0])
+                if best and val.kind == "id" and _same_series(best[1], str(val.norm)) and not changes_things(step):
+                    continue            # looking at the next one of a row is how one finds out
                 if best:
                     sure = .5 if val.kind == "id" and not kin(best[1], str(val.norm)) else .93 if best[0] <= 2 else .82       # another sort of name may simply be new
                     source = next((s for s in v.steps if s.index == best[2]), None)
@@ -304,6 +324,9 @@ def misread(v: View):
                     small = False
                 if val.kind == "url" or seen.knows(val):
                     continue
+                others = [h.norm for h in here if h.kind == "number" and h is not val]
+                if val.kind == "number" and any(abs(abs(a + sign * b) - abs(val.norm)) < .005 for a, b in combinations(others, 2) for sign in (1, -1)):
+                    continue            # "100 more, so 3,060 instead of 2,960"
                 rival = _rival(val, line_stems, line, seen, here)
                 if rival:
                     key, right, at = rival
@@ -343,7 +366,7 @@ def _rival(val, line_stems, line, seen, here):
         g = got[0]
         if g.kind != val.kind or g.norm == val.norm or val.kind == "date" and same_date(g.norm, val.norm):
             continue
-        if any(h.kind == g.kind and h.norm == g.norm for h in here):
+        if any(h.kind == g.kind and (h.norm == g.norm or h.kind == "date" and same_date(h.norm, g.norm)) for h in here):
             continue
         if sum(1 for _, k, _, x in seen.keyed if k == key) > 1 and len({text_of(x) for _, k, _, x in seen.keyed if k == key}) > 1:
             continue
@@ -369,10 +392,13 @@ def said_the_opposite(v: View):
             if line.endswith("?"):
                 continue
             ls = stems(line)
-            neg = re.search(r"\b(not|no|never|isn't|aren't|wasn't|ineligible|non|without|cannot|can't|un\w+)\b|n't\b", line, re.I)
+            neg = re.search(r"\b(not|no|never|isn't|aren't|wasn't|ineligible|non|without|cannot|can't|un\w+)\b|n['’]t\b", line, re.I)
             for key, (flag, ks, at) in flags.items():
                 if key in many or not ks or not ks <= ls:
                     continue
+                done = re.findall(r"[a-z]+ed(?![a-z])", key.lower())
+                if done and not all(re.search(rf"\b{w}\b", line, re.I) for w in done):
+                    continue            # signed: false, and the step says "sign it by Friday"
                 if not flag and not neg and not re.search(r"\b(if|whether|check\w*|unless|once|needs?|requires?)\b", line, re.I):
                     source = next(s for s in v.steps if s.index == at) if at >= 0 else step
                     yield Finding(step.index, "misread_result", .85, f"{key} is false in the result, but the step says the opposite.", [quote(step, line[:60]), quote(source, key)], key, "false")
