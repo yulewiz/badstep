@@ -3,12 +3,14 @@
 from __future__ import annotations
 
 import re
+from bisect import bisect
 from dataclasses import dataclass
 from datetime import date
+from functools import lru_cache
 from itertools import combinations
 from typing import Any, Iterator
 
-from .model import data_of
+from .model import data_of, text_of
 
 MONTHS = {m: i + 1 for i, m in enumerate(
     "january february march april may june july august september october november december".split())}
@@ -82,15 +84,13 @@ def _date(y, m, d):
 
 def values(text: str) -> list:
     """Every checkable value in a text, each character used once."""
-    found, taken = [], []
-
-    def free(a, b):
-        return all(b <= x or a >= y for x, y in taken)
+    found, taken = [], []          # taken: the spans in use, in order
 
     def add(kind, norm, match):
         a, b = match.span()
-        if free(a, b):
-            taken.append((a, b))
+        at = bisect(taken, (a, b))
+        if (not at or taken[at - 1][1] <= a) and (at == len(taken) or b <= taken[at][0]):
+            taken.insert(at, (a, b))
             found.append(Value(kind, norm, match.group(0), a))
 
     for m in URL.finditer(text):
@@ -173,6 +173,7 @@ def edit_distance(a: str, b: str, limit: int = 3) -> int:
     return prev[-1]
 
 
+@lru_cache(1 << 16)
 def shape(text: str) -> str:
     return re.sub(r"[a-z]+", "a", re.sub(r"\d+", "9", text.lower()))
 
@@ -191,6 +192,7 @@ class Ledger:
         self.seen = {}           # (kind, norm) -> [(step_index, source)]
         self.numbers = []
         self.keyed = []          # (step_index, key, key_stems, value)
+        self.held, self.filed = {}, 0          # value -> the keys it was found under, and how many of them are sorted in
 
     def add(self, step_index: int, source: str, text: str) -> None:
         if not text:
@@ -210,6 +212,13 @@ class Ledger:
                     self.keyed.append((step_index, key, frozenset(stems(key)), leaf))
                 if isinstance(leaf, (int, float)) and not isinstance(leaf, bool):
                     self.numbers.append(float(leaf))
+
+    def keys_of(self, text: str) -> set:
+        """The names of the fields that held exactly this value."""
+        for _, key, _, leaf in self.keyed[self.filed:]:
+            self.held.setdefault(text_of(leaf).strip().lower(), set()).add(key)
+        self.filed = len(self.keyed)
+        return self.held.get(text.lower(), set())
 
     def text(self, *sources: str) -> str:
         return "\n".join(t for _, s, t in self.entries if not sources or s in sources)

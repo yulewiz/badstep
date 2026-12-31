@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import re
+from collections import Counter
 from dataclasses import dataclass, field
 from itertools import combinations
 
@@ -259,9 +260,9 @@ def copied_wrong(v: View):
                         yield Finding(step.index, "wrong_argument", .5, f"{step.label} was called with {val.text}, but the date the run knows is different.",
                                       [quote(step, val.text)], val.text, "-".join(str(x) for x in close[0] if x))
                     continue
-                best = None
+                best, form = None, shape(str(val.norm))
                 for (kind, norm), hits in seen.seen.items():
-                    if kind == val.kind and shape(str(norm)) == shape(str(val.norm)):
+                    if kind == val.kind and shape(str(norm)) == form:
                         gap = edit_distance(str(norm), str(val.norm), 3)
                         if best is None or gap < best[0]:
                             best = (gap, str(norm), hits[0][0])
@@ -288,13 +289,12 @@ def crossed_wires(v: View):
         doc = data_of(step.args)
         if not step.acts or not isinstance(doc, dict):
             continue
-        field = lambda a: {k for _, k, _, x in seen.keyed if text_of(x).strip().lower() == a.text.lower()}
         named = {x.norm for x in values(step.args) if x.kind == "id"}
         for path, leaf in leaves(doc):
             for val in values(text_of(leaf)):
                 if val.kind != "id":
                     continue
-                same = [a for a in asked if a.kind == "id" and (kin(a.text, val.text) or shape(a.text) == shape(val.text) and field(a) & field(val))]
+                same = [a for a in asked if a.kind == "id" and (kin(a.text, val.text) or shape(a.text) == shape(val.text) and seen.keys_of(a.text) & seen.keys_of(val.text))]
                 if len({a.norm for a in same}) == 1 and same[0].norm != val.norm and seen.knows(val, True) and changes_things(step) and same[0].norm not in named:
                     linked = any(same[0].text.lower() in t.lower() and val.text.lower() in t.lower() and len(t) < 600 and not isinstance(data_of(t), list)
                                  for _, s, t in seen.entries if s == "tool")
@@ -384,7 +384,7 @@ def said_the_opposite(v: View):
                 flags[key] = (leaf, key_stems, at)
             elif isinstance(leaf, str) and key.lower() in {"status", "state", "result", "outcome", "health", "availability"}:
                 states[key] = (leaf.lower().replace(" ", "_"), at)
-        many = {k for _, k, _, _ in seen.keyed if sum(1 for _, q, _, _ in seen.keyed if q == k) > 1}
+        many = {k for k, n in Counter(k for _, k, _, _ in seen.keyed).items() if n > 1}
         for line in sentences(step.speech):
             if line.endswith("?"):
                 continue
