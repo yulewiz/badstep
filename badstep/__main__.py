@@ -81,6 +81,17 @@ def waiting(verdicts: list) -> str:
     return f", {left} not decided" if left else ""
 
 
+def load(args) -> None:
+    """Puts recorded spans into TrajectDB, for a first look at an empty server."""
+    with open(args.spans, encoding="utf-8") as f:
+        doc = json.load(f)
+    spans = doc.get("spans") if isinstance(doc, dict) else doc
+    if not isinstance(spans, list) or not all(isinstance(s, dict) and s.get("trace_id") and s.get("span_id") for s in spans) or not spans:
+        raise ValueError(f"{args.spans} holds no TrajectDB spans, a list under \"spans\" is needed")
+    server(args).load([{**s, "project_id": args.project} for s in spans] if args.project else spans)
+    print(f"{len({s['trace_id'] for s in spans})} runs are in TrajectDB now")
+
+
 def show(args) -> None:
     run = one(runs_of(args), args.trace)
     verdict = judged(args, [run])[0]
@@ -209,6 +220,11 @@ def main(argv: list | None = None) -> int:
     f.add_argument("--trace", help="only runs whose id starts with this")
     f.add_argument("--json", action="store_true")
     f.add_argument("--write-back", action="store_true", help="store the findings in TrajectDB as scores")
+    n = sub.add_parser("load", help="put recorded spans from a file into TrajectDB")
+    n.add_argument("spans", help="JSON file with TrajectDB spans, such as demo/runs.json")
+    n.add_argument("--db", default=os.environ.get("TRAJECTDB_URL", "http://127.0.0.1:4318"), help="TrajectDB address")
+    n.add_argument("--project")
+    n.set_defaults(no_tracing=True)
     s = sub.add_parser("show", parents=[common], help="print one run with the bad step marked")
     s.add_argument("trace")
     c = sub.add_parser("compare", parents=[common], help="where a bad run leaves the path of a healthy one")
@@ -224,7 +240,7 @@ def main(argv: list | None = None) -> int:
     args = p.parse_args(argv)
     try:
         with trace.tracing(not args.no_tracing):
-            {"find": find, "show": show, "compare": compare, "review": review, "page": report, "serve": serve, "score": score}[args.do](args)
+            {"find": find, "load": load, "show": show, "compare": compare, "review": review, "page": report, "serve": serve, "score": score}[args.do](args)
     except (RuntimeError, OSError, ValueError) as e:
         print(f"badstep: {e}", file=sys.stderr)
         return 2

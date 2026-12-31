@@ -9,6 +9,8 @@ from pathlib import Path
 from unittest import mock
 
 import badstep.__main__ as cli
+from badstep import desk
+from badstep.find import Verdict, judge
 from badstep.model import load_runs
 
 SPANS = json.loads((Path(__file__).parent / "example.json").read_text(encoding="utf-8"))["spans"]
@@ -27,6 +29,48 @@ class Database:
         def no(trace_id, reason):
             return {"name": "badstep", "label": "rejected", "trace_id": trace_id, "comment": json.dumps({"kind": "loop", "claim": "It asked twice.", "reason": reason})}
         return {"annotations": [no("circles", "the queue needs polling"), no("other-project", "none of our business")]}
+
+
+class Scores:
+    """Keeps scores the way TrajectDB does: the same id on another step is another row."""
+
+    def __init__(self):
+        self.rows = {}
+
+    def query(self, text):
+        return [{"span_id": span} for (mine, span) in self.rows if repr(mine) in text]
+
+    def post(self, path, body, once=""):
+        for s in body.get("scores", []):
+            at = s["score_id"], s.get("span_id") or ""
+            self.rows.pop(at, None)
+            if not s.get("is_deleted"):
+                self.rows[at] = s["label"]
+
+    call = post
+
+
+class Stored(unittest.TestCase):
+    def test_one_finding_per_run_and_none_after_a_no(self):
+        db, run = Scores(), next(r for r in load_runs(SPANS) if r.trace_id == "wrong-id")
+        verdict = judge(run)
+        desk.keep(db, run, verdict)
+        verdict.finding.step = 1
+        desk.keep(db, run, verdict)
+        self.assertEqual(list(db.rows.values()), ["wrong_argument"])
+        desk.keep(db, run, Verdict("wrong-id", False))
+        self.assertEqual(list(db.rows.values()), ["healthy"])
+        desk.keep(db, run, verdict)
+        desk.answer(db, run, verdict, False, "this order is right")
+        self.assertEqual(db.rows, {})
+
+    def test_loading_an_empty_server(self):
+        got = []
+        with mock.patch.object(cli, "server", lambda args: mock.Mock(load=got.extend)), contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
+            here = Path(__file__).parent
+            self.assertEqual(cli.main(["load", str(here / "example.json"), "--project", "shop"]), 0)
+            self.assertEqual({s["project_id"] for s in got}, {"shop"})
+            self.assertEqual(cli.main(["load", str(here.parent / "demo" / "answers.json")]), 2)
 
 
 class Memory(unittest.TestCase):

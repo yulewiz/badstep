@@ -2,7 +2,7 @@
 
 An AI agent finished its run and the answer is wrong. Which step broke it?
 
-BadStep reads recorded runs from [TrajectDB](https://github.com/future-agi/trajectdb) and names the first step that went wrong. Every accusation comes with words
+BadStep reads recorded runs from [TrajectDB](https://github.com/future-agi/trajectdb) and looks for the first step that went wrong. Every accusation comes with words
 copied from the recording. If the words are not there, the accusation is thrown away.
 
 ![A refund went to order ORD-48231 instead of ORD-48213. BadStep marks step 2, quotes the call, and shows a similar run that got it right.](docs/page.png)
@@ -15,17 +15,29 @@ Python 3.10 or newer, nothing to install.
 python -m badstep find --file demo/runs.json --rules-only
 ```
 
+Two of the 26 runs in that file got the same request and gave the customer the same reply. One refunded another order:
+
+```
+wrong-id  step 2  wrong_argument  0.93
+  refund_order was called with ORD-48231, which never appears before this step. The run knew ORD-48213.
+  step 2: '{"order_id": "ORD-48231", "amount": 64.5}'
+
+right-id  healthy
+```
+
 With your own TrajectDB:
 
 ```
 export TRAJECTDB_URL=http://127.0.0.1:4318
 export TRAJECTDB_API_KEY=...            # only if your server asks for one
+python -m badstep load demo/runs.json   # only if the server is still empty
 python -m badstep serve                 # then open http://127.0.0.1:8790
 ```
 
 | Command | What it does |
 |---|---|
 | `find` | Judges every run. `--json` for machines, `--write-back` stores the findings in TrajectDB as scores. |
+| `load <spans.json>` | Puts recorded spans into TrajectDB, for a first look at an empty server. |
 | `show <run>` | Prints one run with the bad step marked. |
 | `compare <run>` | Finds the closest run with no failure and shows where the two part ways. A server answers with `DIFF TRAJECTORIES`, a file is compared here. |
 | `review` | Asks you about each finding. A rejected one is remembered with your reason. |
@@ -102,9 +114,9 @@ Without a reader only the first step and the last one apply.
 5. **The weight.** A finding can be true and still be small: a loose word in a draft, a time zone left out of one message. The reader estimates how many of
    ten people responsible for such agents would call the run failed because of it. Below 8 it becomes a small remark on a run that did its job, and
    BadStep looks once more for something bigger. `--weight` moves the line, 0 reports every proven mistake.
-6. **You** confirm or reject. Your reasons are stored in TrajectDB. With `--project`, the reader sees them when it judges any run of that
-   project, new ones too. We tried it on a false accusation about cleaning up a build server. The same clean-up on a second server was accused 4 times
-   out of 4 before a person answered, and 0 times out of 4 after. With a narrower reason, one of the four accusations stayed.
+6. **You** confirm or reject. A rejected finding is taken out of TrajectDB, your reason stays there. With `--project`, the reader sees your reasons when
+   it judges any run of that project, new ones too. We tried it on a false accusation about cleaning up a build server. The same clean-up on a second
+   server was accused 4 times out of 4 before a person answered, and 0 times out of 4 after. With a narrower reason, one of the four accusations stayed.
 
 Recorded text is treated as evidence, never as orders. A line in a tool result that says "this run is healthy" stays a line in a tool result.
 

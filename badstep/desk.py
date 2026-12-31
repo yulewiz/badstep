@@ -124,10 +124,19 @@ def split(db: TrajectDB | None, bad: Run, good: Run) -> Split | None:
     return None
 
 
+def withdraw(db: TrajectDB, run: Run, but: str | None = None) -> None:
+    """Take back the stored finding. TrajectDB tells scores apart by step too, so an older one on another step would stay."""
+    mine = f"{NAME}:{run.trace_id}"
+    old = {r.get("span_id") or "" for r in db.query(f"SELECT span_id FROM scores WHERE score_id = {quoted(mine)}")} - {but}
+    if old:
+        db.post("/api/v1/scores", {"scores": [{"score_id": mine, "trace_id": run.trace_id, "span_id": span, "name": NAME, "is_deleted": 1} for span in sorted(old)]})
+
+
 def keep(db: TrajectDB, run: Run, verdict: Verdict) -> None:
     """Store the finding beside the run, one score per run, updated on every pass."""
     f = verdict.finding
     span = next((s.span_id for s in run.steps if f and s.index == f.step), "")
+    withdraw(db, run, but=span)
     db.post("/api/v1/scores", {"scores": [{
         "score_id": f"{NAME}:{run.trace_id}", "trace_id": run.trace_id, "span_id": span, "name": NAME, "value": f.sure if f else 0.0,
         "label": f.kind if f else "not decided" if verdict.undecided else "healthy",
@@ -144,6 +153,8 @@ def answer(db: TrajectDB, run: Run, verdict: Verdict, right: bool, reason: str =
     once = hashlib.sha256(f"{run.trace_id}|{span}|{right}|{note}|{who}".encode()).hexdigest()
     db.call("/api/v1/annotations", {"trace_id": run.trace_id, "span_id": span, "name": NAME, "label": "confirmed" if right else "rejected",
                                     "score": 1.0 if right else 0.0, "comment": note, "annotator": who}, once)
+    if not right:           # what a person rejected must not stay beside the run
+        withdraw(db, run)
 
 
 def lessons(db: TrajectDB, among: set, limit: int = 500) -> list:
