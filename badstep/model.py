@@ -368,6 +368,11 @@ def runs_from_spans(rows: Iterable[dict]) -> list:
 def load_runs(document: Any) -> list:
     """Accepts spans in a list, one per line, grouped by run, as OpenTelemetry writes them, or as a query returns them."""
     if isinstance(document, str):
+        from .sessions import session_spans
+
+        spans = session_spans(document)
+        if spans is not None:
+            return runs_from_spans(spans)
         try:
             document = json.loads(document)
         except ValueError:
