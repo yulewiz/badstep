@@ -24,12 +24,17 @@ class Verdict:
         """Nothing was proven, and something kept us from calling the run healthy."""
         return not self.failed and bool(self.note)
 
+    @property
+    def remarks(self) -> list:
+        """True as far as they go, but too small to call the run failed."""
+        return [] if self.failed else [f for f in self.others if f.weight is not None]
+
     def as_dict(self) -> dict:
         f = self.finding
         return {"trace_id": self.trace_id, "failed": self.failed, "step": self.step, "undecided": self.undecided, "note": self.note,
                 "kind": f.kind if f else None, "confidence": round(f.sure, 2) if f else None, "why": f.say if f else "Nothing could be proven." if self.undecided else "No step has evidence of a failure.",
-                "evidence": [{"step": i, "text": t} for i, t in f.quotes] if f else [],
-                "also_seen": [{"step": o.step, "kind": o.kind, "confidence": round(o.sure, 2), "why": o.say} for o in self.others]}
+                "evidence": [{"step": i, "text": t} for i, t in f.quotes] if f else [], "weight": f.weight if f else None,
+                "also_seen": [{"step": o.step, "kind": o.kind, "confidence": round(o.sure, 2), "why": o.say, **({"weight": o.weight} if o.weight is not None else {})} for o in self.others]}
 
 
 def put_right(view: View, f: Finding) -> bool:

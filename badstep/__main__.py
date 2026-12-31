@@ -11,7 +11,7 @@ from . import __version__, desk, page, trace
 from .db import TrajectDB
 from .find import SURE_ENOUGH, judge
 from .model import load_runs
-from .reader import Model, read_all
+from .reader import WEIGHT, Model, read_all
 
 
 def runs_of(args) -> list:
@@ -38,14 +38,14 @@ def judged(args, runs: list) -> list:
     if not args.file:           # what a person taught it on any run of this project. Without a project, only on the runs at hand
         db = server(args)
         learned = desk.advice(desk.lessons(db, set(db.trace_ids(args.project)) if args.project else {r.trace_id for r in runs}))
-    verdicts = read_all(runs, model, workers=args.workers, blame=args.blame, threshold=args.sure, learned=learned)
+    verdicts = read_all(runs, model, workers=args.workers, blame=args.blame, threshold=args.sure, learned=learned, weight=args.weight)
     trace.flush()
     return verdicts
 
 
 def spoken(verdict) -> str:
     if not verdict.failed:
-        return f"{verdict.trace_id}  " + (f"not decided  ({verdict.note})" if verdict.undecided else "healthy")
+        return f"{verdict.trace_id}  " + (f"not decided  ({verdict.note})" if verdict.undecided else "healthy") + "".join(f"\n  small remark on step {f.step}, weight {f.weight} of 10: {f.say}" for f in verdict.remarks)
     f = verdict.finding
     lines = [f"{verdict.trace_id}  step {f.step}  {f.kind}  {f.sure:.2f}", f"  {f.say}"]
     lines += [f"  step {i}: {t[:200]!r}" if i >= 0 else f"  request: {t[:200]!r}" for i, t in f.quotes]
@@ -196,6 +196,7 @@ def main(argv: list | None = None) -> int:
     common.add_argument("--project")
     common.add_argument("--rules-only", action="store_true", help="do not ask a model")
     common.add_argument("--sure", type=float, default=SURE_ENOUGH, help="stay silent below this confidence")
+    common.add_argument("--weight", type=int, choices=range(11), default=WEIGHT, metavar="0-10", help="how much a mistake must matter to call the run failed. 0 reports every proven mistake")
     common.add_argument("--blame", choices=("tool", "decision"), default="tool", help="when a tool fails and is ignored: blame the tool step or the next decision")
     common.add_argument("--workers", type=int, default=4)
     common.add_argument("--no-tracing", action="store_true", help="send nothing to Future AGI even when its keys are set")

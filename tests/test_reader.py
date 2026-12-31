@@ -16,13 +16,16 @@ from badstep.reader import answer_in, holds, read, read_all, written_out  # noqa
 
 
 class Says:
-    """Gives the listed replies in order and keeps what it was asked."""
+    """Gives the listed replies in order and keeps what it was asked. Every mistake is a heavy one unless `votes` says otherwise."""
 
-    def __init__(self, *replies):
-        self.replies, self.heard = list(replies), []
+    def __init__(self, *replies, votes=()):
+        self.replies, self.votes, self.heard = list(replies), list(votes), []
 
     def ask(self, orders, evidence):
         self.heard.append((orders, evidence))
+        if orders.startswith("Ten experienced people"):
+            n = self.votes.pop(0) if self.votes else 10
+            return n if isinstance(n, str) else json.dumps({"votes": n, "failed": n > 5, "why_it_may_not_matter": "the final answer has it right"})
         reply = self.replies.pop(0)
         return reply if isinstance(reply, str) else json.dumps(reply)
 
@@ -90,6 +93,23 @@ class Reader(unittest.TestCase):
         v = read(run_of("wrong-id"), Says(blame(2, (2, "ORD-48231")), FALLS, FINE))
         self.assertFalse(v.failed)
         self.assertIn("it was allowed", v.others[0].say)
+
+    def test_a_true_but_small_mistake_is_a_remark(self):
+        small = blame(2, (2, "ORD-48231"))
+        v = read(run_of("wrong-id"), Says(small, STANDS, FINE, votes=[3]))
+        self.assertEqual((v.failed, v.undecided, [(f.step, f.weight) for f in v.remarks]), (False, False, [(2, 3)]))
+        self.assertIn("small remark on step 2, weight 3 of 10", spoken(v))
+        self.assertIn("the final answer has it right", html([sheet(run_of("wrong-id"), v)]))
+        self.assertTrue(read(run_of("wrong-id"), Says(small, STANDS), weight=0).failed)          # every proven mistake, on request
+
+    def test_a_small_mistake_does_not_hide_a_big_one(self):
+        model = Says(blame(1, (1, "delivered")), STANDS | {"step": 1}, blame(2, (2, "ORD-48231")), STANDS, votes=[2, 10])
+        v = read(run_of("wrong-id"), model)
+        self.assertEqual((v.failed, v.step, v.finding.weight), (True, 2, 10))
+        self.assertIn("true but small", model.heard[3][0])
+
+    def test_an_unreadable_vote_changes_nothing(self):
+        self.assertTrue(read(run_of("wrong-id"), Says(blame(2, (2, "ORD-48231")), STANDS, votes=["hm", "hm"])).failed)
 
     def test_defence_is_told_about_early_look_ups(self):
         """An eval in Future AGI found this one: a harmless look-up was called a broken "ask first" rule. Only the wording is checked here."""

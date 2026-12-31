@@ -64,6 +64,7 @@ class Finding:
     quotes: list = field(default_factory=list)   # (step_index, exact text)
     wrong: str = ""
     right: str = ""
+    weight: int | None = None                    # 0 to 10: how many of ten people would call the run failed because of it
 
 
 def quote(step: Step, needle: str, width: int = 150) -> tuple:

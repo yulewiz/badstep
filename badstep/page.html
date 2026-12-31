@@ -125,8 +125,8 @@ function show(r, move) {
   const diff = t ? `The first difference is ${where}, ${ways[t.how]}.` : '';
   const map = sv('svg', {id: 'map', role: 'img', 'aria-label': failed ? `Flagged step ${r.step}. ${diff}` : 'Run steps'});
   m.append(el('p', {className: 'ask', textContent: r.request.length > 420 ? r.request.slice(0, 420) + '…' : r.request}),
-    el('h2', {textContent: failed ? r.why.replace(/(\w)-(?=\w)/g, '$1\u2011') : r.undecided ? 'Not decided. A person should look at this run.' : 'No step has evidence of a failure.'}),
-    el('p', {className: 'meta', textContent: (failed ? `Step ${r.step}, ${r.kind.replaceAll('_', ' ')}, ${Math.round(r.sure * 100)}% sure` : `${r.steps.length} steps`) + ` · ${r.id}`}), map);
+    el('h2', {textContent: failed ? r.why.replace(/(\w)-(?=\w)/g, '$1\u2011') : r.undecided ? 'Not decided. A person should look at this run.' : r.small.length ? 'The run did its job.' : 'No step has evidence of a failure.'}),
+    el('p', {className: 'meta', textContent: (failed ? `Step ${r.step}, ${r.kind.replaceAll('_', ' ')}, ${Math.round(r.sure * 100)}% sure${r.weight == null ? '' : `, weight ${r.weight} of 10`}` : `${r.steps.length} steps`) + ` · ${r.id}`}), map);
   if (r.note) m.insertBefore(el('p', {textContent: r.note[0].toUpperCase() + r.note.slice(1)}), map);
   rail(map, r, map.clientWidth || m.clientWidth - 60, true);
   if (failed) {
@@ -140,6 +140,7 @@ function show(r, move) {
     m.append(el('section', {}, el('h3', {textContent: 'Next to a similar run with no failure found'}), el('p', {className: 'meta', textContent: `${diff} The other run is ${t.id}.`}),
       el('div', {className: 'proof'}, side(`This run did, ${where}`, t.bad), side('The other run did' + (t.good_step == null ? '' : `, at step ${t.good_step}`), t.good))));
   }
+  if (r.small.length) m.append(el('section', {}, el('h3', {textContent: r.small.length > 1 ? 'Small remarks' : 'A small remark'}), ...r.small.map(o => el('p', {textContent: `Step ${o.i}, weight ${o.weight} of 10. ${o.why}`}))));
   const ol = el('ol');
   for (const s of r.steps) {
     const box = el('div', {}, el('h4', {textContent: s.label}, el('small', {textContent: [s.kind.toLowerCase(), s.agent].filter(Boolean).join(', ')})));

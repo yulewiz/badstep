@@ -62,7 +62,7 @@ class Tracing(unittest.TestCase):
         self.assertEqual(len({s["traceId"] for s in spans}), 2)
         first = [s for s in spans if s["traceId"] == spans[0]["traceId"]]
         self.assertEqual([s["name"] for s in sorted(first, key=lambda s: int(s["startTimeUnixNano"]))],
-                         ["badstep.judge", "rules", "reader.accuse", "check quotes", "reader.accuse", "check quotes", "reader.defend"])
+                         ["badstep.judge", "rules", "reader.accuse", "check quotes", "reader.accuse", "check quotes", "reader.defend", "reader.weigh"])
         root = next(s for s in first if "parentSpanId" not in s)
         self.assertTrue(all(s.get("parentSpanId", root["spanId"]) == root["spanId"] for s in first))
         self.assertTrue(all(int(s["endTimeUnixNano"]) >= int(s["startTimeUnixNano"]) for s in first))
