@@ -63,8 +63,24 @@ def _table(lines: list) -> list | None:
     return None
 
 
+_NUMBERED = re.compile(r"^\s*\d+[\t:|-]")
+_SOURCE = re.compile(r"""^\s*(?:(?:async\s+)?def\s+\w+\s*\(|class\s+\w+.*[:{]\s*$|(?:from\s+[\w.]+\s+)?import\s+[\w.{*"']|(?:export\s+)?(?:const|let|var|function)\s+[\w{\[]|"""
+                     r"""(?:public|private|protected|static|func|fn|pub)\s+\w|(?:if|for|while|switch|elif|else|try|catch|except|with)\b.*[:{]\s*$|return\b|#include\b|"""
+                     r"""@@ .* @@|diff --git |[+-]{3} \S|</?[A-Za-z][\w-]*[^>]*>)|[;{}]\s*$|\)\s*[;:{]\s*$|^\s*[\w.\[\]]+\s*[+-]?=\s*[\w.]+\(""")
+
+
+def is_code(text: str) -> bool:
+    """Source someone wrote, or a listing of it. What stands in it is not a fact about the run."""
+    lines = [ln for ln in text[:20000].splitlines() if ln.strip()][:400]
+    if len(lines) < 3:
+        return False
+    listed = sum(bool(_NUMBERED.match(ln)) for ln in lines) > .6 * len(lines)
+    hits = sum(bool(_SOURCE.search(_NUMBERED.sub("", ln, count=1) if listed else ln)) for ln in lines)
+    return hits >= 3 and hits > .25 * len(lines)
+
+
 def data_of(value: Any) -> Any:
-    """Structure from JSON, a table, or key: value lines. None for prose."""
+    """Structure from JSON, a table, or key: value lines. None for prose and for source code."""
     doc = parsed(value)
     if doc is not None:
         if isinstance(doc, dict) and len(doc) == 1:
@@ -76,6 +92,8 @@ def data_of(value: Any) -> Any:
     fenced = _FENCE.search(value)
     if fenced and parsed(fenced.group(1)) is not None:
         return parsed(fenced.group(1))
+    if is_code(value):
+        return None
     lines = [ln for ln in value.splitlines() if ln.strip()][:5000]
     table = _table(lines)
     if table:

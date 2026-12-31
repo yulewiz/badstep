@@ -23,9 +23,9 @@ ISO_DATE = re.compile(r"\b(\d{4})-(\d{2})-(\d{2})(?!\d)")
 WORD_DATE = re.compile(rf"\b({_MONTH})\.?\s+(\d{{1,2}})(?:st|nd|rd|th)?(?:,?\s+(\d{{4}}))?\b", re.I)
 DATE_WORD = re.compile(rf"\b(\d{{1,2}})(?:st|nd|rd|th)?\s+({_MONTH})\.?(?:,?\s+(\d{{4}}))?\b", re.I)
 CLOCK = re.compile(r"(?<!\d)(\d{1,2}):(\d{2})(?::\d{2})?\s*(am|pm)?\b", re.I)
-IDENT = re.compile(r"\b(?=[\w./#-]*\d)(?=[\w./#-]*[A-Za-z_])[A-Za-z0-9_][\w-]{2,}[A-Za-z0-9_]\b|\b\d{6,}\b")
+IDENT = re.compile(r"(?<!\s-)(?<!--)\b(?=[\w-]*\d)(?=[\w-]*[A-Za-z_])[A-Za-z0-9_][\w-]{2,}[A-Za-z0-9_]\b|\b\d{6,}\b")
 NUMBER = re.compile(r"(?<![\w.])-?[$€£]?\d{1,3}(?:,\d{3})+(?:\.\d+)?|(?<![\w.])-?[$€£]?\d+(?:\.\d+)?")
-UNIT_NUMBER = re.compile(r"^\d+(?:\.\d+)?(?:[a-zA-Z]{1,4}|st|nd|rd|th|x)$")
+UNIT_NUMBER = re.compile(r"^\d+(?:\.\d+)?(?:[a-zA-Z]{1,4}|st|nd|rd|th|x)$|^\d+(?:st|nd|rd|th)?-[a-z]{2,}$")      # 20ms, and a 10-second pause
 WORDS = re.compile(r"[A-Za-z][A-Za-z']+")
 SCALE = {"k": 1e3, "m": 1e6, "bn": 1e9, "b": 1e9}
 
@@ -109,6 +109,8 @@ def values(text: str) -> list:
             h = h % 12 + (12 if m.group(3).lower() == "pm" else 0)
         add("clock", (h, int(m.group(2))), m)
     for m in IDENT.finditer(text):
+        if m.group(0).isdigit() and m.group(0).endswith("000"):
+            continue            # a round number is an amount
         if not UNIT_NUMBER.match(m.group(0)) and not re.fullmatch(r"[a-z]+_[a-z_]+\d?", m.group(0)):
             add("id", m.group(0).lower(), m)
     for m in NUMBER.finditer(text):
@@ -178,9 +180,12 @@ def shape(text: str) -> str:
     return re.sub(r"[a-z]+", "a", re.sub(r"\d+", "9", text.lower()))
 
 
+def head(text: str) -> str:
+    return re.match(r"[^\d]*", str(text).lower()).group(0)
+
+
 def kin(a: str, b: str) -> bool:
     """The same sort of identifier. ORD-48231 and ORD-48213 are. A claim CL-90417 and its policy HM-448120 are not."""
-    head = lambda t: re.match(r"[^\d]*", str(t).lower()).group(0)
     return shape(str(a)) == shape(str(b)) and head(a) == head(b)
 
 

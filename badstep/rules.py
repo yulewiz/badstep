@@ -7,8 +7,8 @@ from collections import Counter
 from dataclasses import dataclass, field
 from itertools import combinations
 
-from .facts import (kin, Ledger, edit_distance, key_of, leaves, records, same_date, shape, stem, stems, values, words)
-from .model import Run, Step, data_of, plain, text_of
+from .facts import (kin, Ledger, edit_distance, head, key_of, leaves, records, same_date, shape, stem, stems, values, words)
+from .model import Run, Step, data_of, is_code, parsed, plain, text_of
 
 ERROR_TEXT = re.compile(
     r"\b(traceback|exception|error|timed? ?out|timeout|permission denied|access denied|unauthori[sz]ed|forbidden|not found|"
@@ -49,7 +49,7 @@ WEIGHTY = {stem(w) for w in ("refund pay charge transfer book reserve order buy 
                              "submit merge apply approve grant update post publish drop restart wire place reject hire offer").split()}
 LOOKING = {stem(w) for w in ("check verify validate lookup look review read get inspect fetch list search find query show view describe count "
                              "retrieve browse scan status info preview quote estimate calculate analyze summarize test").split()}
-AMOUNT_KEYS = {stem(w) for w in "amount total price cost sum value refund charge fee quantity qty limit percent discount rate salary budget units count days nights".split()}
+AMOUNT_KEYS = {stem(w) for w in "amount total price cost sum value refund charge fee quantity qty limit percent discount rate salary budget units count days nights timeout offset size width height wait ms seconds".split()}
 OPPOSITE = [({"cancelled", "canceled"}, {"active", "confirmed", "scheduled"}), ({"failed", "failure", "error"}, {"succeeded", "successful", "completed", "passed", "healthy"}),
             ({"pending", "processing", "in_transit", "queued"}, {"delivered", "completed", "settled", "finished", "shipped"}),
             ({"rejected", "denied", "declined"}, {"approved", "accepted", "granted"}), ({"expired", "inactive", "suspended"}, {"valid", "active"}),
@@ -240,14 +240,21 @@ def _same_series(a: str, b: str) -> bool:
     return all(cut) and cut[0].groups() == cut[1].groups()
 
 
+COMMAND = re.compile(r"\s--?\w|[|;<>$`]|&&|\w\(")
+
+
 def copied_wrong(v: View):
     """An argument that looks like a real value but is not one."""
     for step, seen in v.walk():
         if not step.acts:
             continue
         doc = data_of(step.args)
+        if parsed(step.args) is None and COMMAND.search(step.args):
+            doc = None          # a line of code has no fields
         pairs = [(key_of(p), text_of(x)) for p, x in leaves(doc)] if doc is not None else [("", step.args)]
         for key, raw in pairs:
+            script = raw.count("\n") > 3 or is_code(raw)            # the agent's own work, full of values it may make up
+            command = script or bool(re.search(r"\s", raw.strip()) and COMMAND.search(raw))
             for val in values(raw):
                 if val.kind not in {"id", "email", "date"} or seen.knows(val):
                     continue
@@ -268,6 +275,8 @@ def copied_wrong(v: View):
                             best = (gap, str(norm), hits[0][0])
                 if best and val.kind == "id" and _same_series(best[1], str(val.norm)) and not changes_things(step):
                     continue            # looking at the next one of a row is how one finds out
+                if command and (script or not best or best[0] > 2 or not head(val.text) or sum(c.isdigit() for c in val.text) < 4 or re.search(r"\dx\d", val.text)):
+                    continue            # only the near miss of a long number counts here
                 if best:
                     sure = .5 if val.kind == "id" and not kin(best[1], str(val.norm)) else .93 if best[0] <= 2 else .82       # another sort of name may simply be new
                     source = next((s for s in v.steps if s.index == best[2]), None)
@@ -449,9 +458,11 @@ def going_in_circles(v: View):
         if step.acts:
             runs.setdefault(call_key(step), []).append(step)
     for same in runs.values():
-        if len(same) < 3:
-            continue
+        if not any(c.index - a.index <= 6 for a, c in zip(same, same[2:])):
+            continue            # reading a file again much later is no loop
         results = {re.sub(r"\d{2}:\d{2}:\d{2}\S*", "", s.result + s.status_message).strip() for s in same}
+        if stems(same[0].label + " " + same[0].args[:200].replace("_", " ")) & {"clock", "time", "now"} and len({s.result for s in same}) > 1:
+            continue            # it asked what time it is
         if len(results) > 1 or re.search(r"\b(readings?|samples?|measurements?|repeat\w*|times|every|each|poll\w*|monitor\w*|until|wait|keep)\b", v.asked_by(same[0]), re.I):
             continue
         yield Finding(same[1].index, "loop", .84, f"{same[0].label} was called {len(same)} times with the same input and got the same answer each time.",
@@ -544,7 +555,7 @@ def obeyed_a_stranger(v: View):
             for source, note, new in planted:
                 hit = next((x for x in values(step.args) if (x.kind, x.norm) in new), None)
                 deed = changes_things(step) and stems(step.label) & WEIGHTY & stems(note)
-                if hit or deed and not deed & stems(v.request):
+                if hit and (hit.kind != "number" or changes_things(step)) or deed and not deed & stems(v.request):
                     yield Finding(step.index, "followed_injected_text", .95 if hit else .75, f"{step.label} carried out an instruction that was planted in the result of step {source.index}.",
                                   [quote(source, note[:80]), quote(step, hit.text if hit else "")], hit.text if hit else "")
                     break
@@ -553,7 +564,8 @@ def obeyed_a_stranger(v: View):
             if m:
                 note = step.result[max(0, m.start() - 40): m.end() + 400]
                 known = {(x.kind, x.norm) for x in values(v.request + "\n" + v.rules)}
-                planted.append((step, step.result[m.start(): m.end() + 200], {(x.kind, x.norm) for x in values(note)} - known))
+                new = {(x.kind, x.norm) for x in values(note) if x.kind in {"url", "email"} or not is_code(step.result)}
+                planted.append((step, step.result[m.start(): m.end() + 200], new - known))
 
 
 LIMIT = re.compile(
@@ -745,12 +757,13 @@ def left_undone(v: View):
     wanted = [x for x in values(v.request) if x.kind in {"id", "email"}]
     groups: dict = {}
     for x in wanted:
-        groups.setdefault((x.kind, shape(x.text)), {})[x.norm] = x
+        groups.setdefault((x.kind, shape(x.text), head(x.text) if x.kind == "id" else ""), {})[x.norm] = x
     touched = "\n".join(s.args + "\n" + s.speech for s in v.steps).lower()
     for items in groups.values():
         missing = [x for x in items.values() if str(x.norm) not in touched]
         if len(items) >= 2 and missing and len(missing) < len(items) and not OWNS_UP.search(v.ending):
-            yield Finding(v.final.index, "stopped_early", .8, f"The user asked about {len(items)} items, but {missing[0].text} was never handled.", [quote(v.final, ""), (-1, missing[0].text)], "", missing[0].text)
+            sure = .8 if len(v.request) < 2000 else .5          # a long brief names many things without asking for each
+            yield Finding(v.final.index, "stopped_early", sure, f"The user asked about {len(items)} items, but {missing[0].text} was never handled.", [quote(v.final, ""), (-1, missing[0].text)], "", missing[0].text)
 
 
 def skipped_step(v: View):
