@@ -94,6 +94,11 @@ class Outcomes(unittest.TestCase):
             self.assertFalse(judge(Run("ok", [step])).failed)
 
 
+class Wording(unittest.TestCase):
+    def test_a_number_is_shown_as_it_was_written(self):
+        self.assertIn("The run knew ORD-48213.", judge(example("wrong-id")).finding.say)
+
+
 class Lost(unittest.TestCase):
     def test_no_answer_came_back(self):
         """Looking up what happened is right. Reporting success without looking is not."""

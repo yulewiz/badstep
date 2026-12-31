@@ -9,6 +9,7 @@ sys.path[:0] = [str(Path(__file__).parent), str(Path(__file__).parents[1])]
 
 from runs import RUNS  # noqa: E402
 
+from badstep.__main__ import spoken  # noqa: E402
 from badstep.model import load_runs  # noqa: E402
 from badstep.page import html, sheet  # noqa: E402
 from badstep.reader import answer_in, holds, read, read_all, written_out  # noqa: E402
@@ -44,6 +45,17 @@ class Reader(unittest.TestCase):
     def test_true_quote_is_believed(self):
         v = read(run_of("wrong-id"), Says(blame(2, (2, "ORD-48231"), (0, "ORD-48213")), STANDS))
         self.assertEqual((v.failed, v.step), (True, 2))
+
+    def test_a_run_nobody_could_judge_is_not_called_healthy(self):
+        class Gone:
+            def ask(self, orders, evidence):
+                raise OSError("no connection")
+
+        for v in (read(run_of("right-id"), Gone(), spare=True), read(run_of("wrong-id"), Says(blame(2, (2, "ORD-99999")), blame(2, (2, "ORD-77777"))))):
+            self.assertTrue(v.undecided)
+            self.assertNotIn("healthy", spoken(v))
+            self.assertIn("not decided", spoken(v))
+        self.assertFalse(read(run_of("right-id"), Says(FINE)).undecided)
 
     def test_a_step_that_went_fine_is_no_proof(self):
         """Every good step is recorded as OK. Only an error is worth quoting."""

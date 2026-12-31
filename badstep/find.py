@@ -19,10 +19,15 @@ class Verdict:
     others: list = field(default_factory=list)
     note: str = ""
 
+    @property
+    def undecided(self) -> bool:
+        """Nothing was proven, and something kept us from calling the run healthy."""
+        return not self.failed and bool(self.note)
+
     def as_dict(self) -> dict:
         f = self.finding
-        return {"trace_id": self.trace_id, "failed": self.failed, "step": self.step, "note": self.note,
-                "kind": f.kind if f else None, "confidence": round(f.sure, 2) if f else None, "why": f.say if f else "No step has evidence of a failure.",
+        return {"trace_id": self.trace_id, "failed": self.failed, "step": self.step, "undecided": self.undecided, "note": self.note,
+                "kind": f.kind if f else None, "confidence": round(f.sure, 2) if f else None, "why": f.say if f else "Nothing could be proven." if self.undecided else "No step has evidence of a failure.",
                 "evidence": [{"step": i, "text": t} for i, t in f.quotes] if f else [],
                 "also_seen": [{"step": o.step, "kind": o.kind, "confidence": round(o.sure, 2), "why": o.say} for o in self.others]}
 

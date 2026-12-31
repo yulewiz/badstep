@@ -38,7 +38,7 @@ def alike(a: Run, b: Run) -> float:
 
 
 def healthy_twin(run: Run, others: list, verdicts: dict, floor: float = .35) -> Run | None:
-    pool = [(alike(run, o), o) for o in others if o.trace_id != run.trace_id and o.trace_id in verdicts and not verdicts[o.trace_id].failed]
+    pool = [(alike(run, o), o) for o in others if o.trace_id != run.trace_id and o.trace_id in verdicts and not (verdicts[o.trace_id].failed or verdicts[o.trace_id].undecided)]
     best = max(pool, key=lambda p: p[0], default=(0, None))
     return best[1] if best[0] >= floor else None
 
@@ -127,7 +127,8 @@ def keep(db: TrajectDB, run: Run, verdict: Verdict) -> None:
     span = next((s.span_id for s in run.steps if f and s.index == f.step), "")
     db.post("/api/v1/scores", {"scores": [{
         "score_id": f"{NAME}:{run.trace_id}", "trace_id": run.trace_id, "span_id": span, "name": NAME, "value": f.sure if f else 0.0,
-        "label": f.kind if f else "healthy", "comment": f.say if f else "No step has evidence of a failure."}]})
+        "label": f.kind if f else "not decided" if verdict.undecided else "healthy",
+        "comment": f.say if f else verdict.note or "No step has evidence of a failure."}]})
 
 
 def answer(db: TrajectDB, run: Run, verdict: Verdict, right: bool, reason: str = "", who: str = "reviewer") -> None:

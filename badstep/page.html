@@ -72,6 +72,7 @@ const sv = (t, p = {}, text) => { const e = document.createElementNS(NS, t); for
 const color = n => getComputedStyle(document.documentElement).getPropertyValue(n).trim();
 let tab = 'bad', now = null;
 
+const group = r => r.step != null ? 'bad' : r.undecided ? 'open' : 'ok';
 const badAt = r => r.step == null ? -1 : r.steps.findIndex(s => s.i === r.step);
 // Only a matched pair branches. The larger red dot marks the verdict.
 function rail(svg, r, w, big) {
@@ -88,10 +89,10 @@ function rail(svg, r, w, big) {
     if (twin.length) add('path', {d: `M${from} ${top}H${x(cut + twin.length - 1)}`, stroke: color('--far'), 'stroke-width': wide * .7, fill: 'none', 'stroke-dasharray': big ? '2 9' : '1.5 3', 'stroke-linecap': 'round'});
     if (cut < n) add('path', {d: `M${from} ${top}C${mid} ${top} ${mid} ${top + drop} ${x(cut)} ${top + drop}H${x(n - 1)}`, stroke: color('--track'), 'stroke-width': wide, fill: 'none'});
     if (big) twin.forEach((t, k) => add('circle', {cx: x(cut + k), cy: top, r: Math.min(6, gap * .3), fill: color('--bg'), stroke: color('--ok'), 'stroke-width': 2.5}));
-  } else add('path', {d: `M${x(0)} ${top}H${x(n - 1)}`, stroke: color(big && bad < 0 ? '--ok' : '--track'), 'stroke-width': wide, fill: 'none'});
+  } else add('path', {d: `M${x(0)} ${top}H${x(n - 1)}`, stroke: color(big && bad < 0 && !r.undecided ? '--ok' : '--track'), 'stroke-width': wide, fill: 'none'});
   let mark;
   r.steps.forEach((s, k) => {
-    const hot = k === bad, fill = hot ? color('--red') : bad < 0 && big ? color('--ok') : color('--track');
+    const hot = k === bad, fill = hot ? color('--red') : bad < 0 && big && !r.undecided ? color('--ok') : color('--track');
     const c = sv('circle', {cx: x(k), cy: y(k), r: hot ? Math.max(rad * 1.45, big ? 13 : 2.6) : rad, fill});
     if (!big) return svg.append(c);
     const a = sv('a', {tabindex: 0, role: 'link', 'aria-label': `Step ${s.i}, ${s.label}`});
@@ -124,7 +125,7 @@ function show(r, move) {
   const diff = t ? `The first difference is ${where}, ${ways[t.how]}.` : '';
   const map = sv('svg', {id: 'map', role: 'img', 'aria-label': failed ? `Flagged step ${r.step}. ${diff}` : 'Run steps'});
   m.append(el('p', {className: 'ask', textContent: r.request.length > 420 ? r.request.slice(0, 420) + '…' : r.request}),
-    el('h2', {textContent: failed ? r.why.replace(/(\w)-(?=\w)/g, '$1\u2011') : 'No step has evidence of a failure.'}),
+    el('h2', {textContent: failed ? r.why.replace(/(\w)-(?=\w)/g, '$1\u2011') : r.undecided ? 'Not decided. A person should look at this run.' : 'No step has evidence of a failure.'}),
     el('p', {className: 'meta', textContent: (failed ? `Step ${r.step}, ${r.kind.replaceAll('_', ' ')}, ${Math.round(r.sure * 100)}% sure` : `${r.steps.length} steps`) + ` · ${r.id}`}), map);
   if (r.note) m.insertBefore(el('p', {textContent: r.note}), map);
   rail(map, r, map.clientWidth || m.clientWidth - 60, true);
@@ -167,15 +168,16 @@ function ask(r) {
 
 function list() {
   const nav = $('runs'), at = nav.scrollTop; nav.replaceChildren();
-  for (const r of runs.filter(r => tab === 'all' || (tab === 'bad') === (r.step != null))) {
+  for (const r of runs.filter(r => tab === 'all' || tab === group(r))) {
     const g = sv('svg', {'aria-hidden': 'true'}), b = el('button', {onclick: () => show(r, true)}, el('b', {textContent: r.request.split('\n')[0].slice(0, 140) || r.id}), g);
     b.setAttribute('aria-current', r === now); nav.append(b); rail(g, r, g.clientWidth || 300, false);
   }
   nav.scrollTop = at;
-  $('tabs').replaceChildren(...[['bad', 'Went wrong'], ['ok', 'Healthy'], ['all', 'All']].map(([k, t]) => { const b = el('button', {textContent: t, onclick: () => { tab = k; const seen = runs.filter(r => k === 'all' || (k === 'bad') === (r.step != null)); if (seen.length && !seen.includes(now)) show(seen[0]); else list(); }}); b.setAttribute('aria-pressed', tab === k); return b; }));
+  $('tabs').replaceChildren(...[['bad', 'Went wrong'], ...(runs.some(r => r.undecided) ? [['open', 'Not decided']] : []), ['ok', 'Healthy'], ['all', 'All']].map(([k, t]) => { const b = el('button', {textContent: t, onclick: () => { tab = k; const seen = runs.filter(r => k === 'all' || k === group(r)); if (seen.length && !seen.includes(now)) show(seen[0]); else list(); }}); b.setAttribute('aria-pressed', tab === k); return b; }));
 }
 const bad = runs.filter(r => r.step != null);
-$('sum').textContent = `${bad.length} of ${runs.length} runs went wrong`;
+const open = runs.filter(r => r.undecided).length;
+$('sum').textContent = `${bad.length} of ${runs.length} runs went wrong` + (open ? `, ${open} not decided` : '');
 if (!bad.length) tab = 'all';
 if (runs.length) show(bad[0] || runs[0]); else $('main').append(el('h2', {textContent: 'No runs to show.'}));
 let was = innerWidth; addEventListener('resize', () => { if (innerWidth !== was && now) { was = innerWidth; const m = $('map'); m.removeAttribute('viewBox'); rail(m, now, m.clientWidth, true); list(); } });

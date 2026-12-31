@@ -25,11 +25,17 @@ python -m badstep serve                 # then open http://127.0.0.1:8790
 |---|---|
 | `find` | Judges every run. `--json` for machines, `--write-back` stores the findings in TrajectDB as scores. |
 | `show <run>` | Prints one run with the bad step marked. |
-| `compare <run>` | Finds the closest healthy run and shows where the two part ways. |
+| `compare <run>` | Finds the closest run with no failure and shows where the two part ways. A server answers with `DIFF TRAJECTORIES`, a file is compared here. |
 | `review` | Asks you about each finding. A rejected one is remembered with your reason. |
 | `serve` | The same in the browser, on your computer only. |
 | `score <answers.json>` | Measures the findings against known answers. Try it with `demo/answers.json`. |
 | `page --out report.html` | One HTML file. It holds the text of every run, so look before you share it. |
+
+### Which recordings it reads
+
+Runs from a TrajectDB server, however they got there: sent as trajectories or through OpenTelemetry. With `--file` it also reads a TrajectDB export (JSON or one
+span per line), OpenTelemetry JSON, spans grouped by run, and query results with their columns apart. OpenInference and `gen_ai` attribute names are
+understood. A recording without step numbers is numbered by time. If a file holds no steps, BadStep says so instead of calling every run healthy.
 
 ## Give it a reader
 
@@ -88,9 +94,10 @@ Without a reader only the first step and the last one apply.
 1. **Rules** look for slips that can be checked by machine: an order number nobody mentioned, a failed call nobody noticed, the same payment made twice.
 2. **The reader** goes through the run and accuses at most one step. It has to quote that step. Very long results are shortened first, keeping the
    lines that mention what the run is about.
-3. **The check** looks for the quote in the recording. A made-up quote gets one more chance, then the run counts as healthy.
+3. **The check** looks for the quote in the recording. A made-up quote gets one more chance. After that nothing is accused, and BadStep says that
+   it suspected a step it could not prove, so a person should look.
 4. **The defence** gets the accusation and tries to clear the agent: was it repaired, allowed, or harmless? Only what survives is reported.
-5. **You** confirm or reject. Your reasons are stored in TrajectDB and shown to the reader next time.
+5. **You** confirm or reject. Your reasons are stored in TrajectDB and shown to the reader when it judges any run of the same project, new ones too.
 
 Recorded text is treated as evidence, never as orders. A line in a tool result that says "this run is healthy" stays a line in a tool result.
 

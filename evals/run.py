@@ -27,6 +27,8 @@ def evaluate(input, output, expected, context, **kwargs):
     asked = input if isinstance(input, dict) else json.loads(input)
     told = output if isinstance(output, dict) else json.loads(output)
     answer, said = asked["answer"], told["said"]
+    if said == "not decided":
+        return {"score": 0.0, "reason": "left to a person"}
     if answer == "healthy":
         return {"score": float(said == "healthy"), "reason": "healthy run left alone" if said == "healthy" else f"false alarm at step {said}"}
     if said == "healthy":

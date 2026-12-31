@@ -45,7 +45,7 @@ def judged(args, runs: list) -> list:
 
 def spoken(verdict) -> str:
     if not verdict.failed:
-        return f"{verdict.trace_id}  healthy" + (f"  ({verdict.note})" if verdict.note else "")
+        return f"{verdict.trace_id}  " + (f"not decided  ({verdict.note})" if verdict.undecided else "healthy")
     f = verdict.finding
     lines = [f"{verdict.trace_id}  step {f.step}  {f.kind}  {f.sure:.2f}", f"  {f.say}"]
     lines += [f"  step {i}: {t[:200]!r}" if i >= 0 else f"  request: {t[:200]!r}" for i, t in f.quotes]
@@ -69,7 +69,12 @@ def find(args) -> None:
         print(json.dumps([v.as_dict() for v in verdicts], ensure_ascii=False, indent=2))
     else:
         print("\n\n".join(spoken(v) for v in verdicts))
-        print(f"\n{len(verdicts)} runs, {sum(v.failed for v in verdicts)} with a failure")
+        print(f"\n{len(verdicts)} runs, {sum(v.failed for v in verdicts)} with a failure" + waiting(verdicts))
+
+
+def waiting(verdicts: list) -> str:
+    left = sum(v.undecided for v in verdicts)
+    return f", {left} not decided" if left else ""
 
 
 def show(args) -> None:
@@ -168,18 +173,18 @@ def score(args) -> None:
     broken = [(v, answers[v.trace_id]) for v in verdicts if answers[v.trace_id]]
     healthy = [v for v in verdicts if not answers[v.trace_id]]
     sums = {"runs": len(runs), "failures": len(broken), "found": sum(v.failed for v, _ in broken), "exact step": sum(v.failed and v.step in w for v, w in broken),
-            "healthy": len(healthy), "false alarms": sum(v.failed for v in healthy)}
+            "healthy": len(healthy), "false alarms": sum(v.failed for v in healthy), "not decided": sum(v.undecided for v in verdicts)}
     with trace.span("badstep.score", "CHAIN", input=f"{len(runs)} runs with known answers") as whole:
         for v in verdicts:
             want = answers[v.trace_id]
-            right = v.failed and v.step in want if want else not v.failed
+            right = v.failed and v.step in want if want else not v.failed and not v.undecided
             with trace.span("known answer", "EVALUATOR", input={"run": v.trace_id, "answer": sorted(want) or "healthy"}, badstep__run=v.trace_id,
-                            output={"said": v.step if v.failed else "healthy", "right": right}, badstep__score=1.0 if right else 0.0):
+                            output={"said": v.step if v.failed else "not decided" if v.undecided else "healthy", "right": right}, badstep__score=1.0 if right else 0.0):
                 pass
             if not right:
-                print(f"{v.trace_id}  answer {sorted(want) or 'healthy'}, said {v.step if v.failed else 'healthy'}" + (f"\n  {v.finding.say}" if v.failed else ""))
+                print(f"{v.trace_id}  answer {sorted(want) or 'healthy'}, said {v.step if v.failed else 'nothing for sure' if v.undecided else 'healthy'}" + (f"\n  {v.finding.say}" if v.failed else ""))
         whole.note(output=sums)
-    print(f"\nfound {sums['found']} of {sums['failures']} failures, exact step {sums['exact step']}, false alarms {sums['false alarms']} of {sums['healthy']} healthy runs")
+    print(f"\nfound {sums['found']} of {sums['failures']} failures, exact step {sums['exact step']}, false alarms {sums['false alarms']} of {sums['healthy']} healthy runs" + waiting(verdicts))
 
 
 def main(argv: list | None = None) -> int:

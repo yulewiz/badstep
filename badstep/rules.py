@@ -249,9 +249,12 @@ def copied_wrong(v: View):
                 if best:
                     sure = .93 if best[0] <= 2 else .82
                     source = next((s for s in v.steps if s.index == best[2]), None)
+                    told = "\n".join([v.request, v.rules] + ([source.output, source.result, source.args] if source else []))
+                    known = re.search(re.escape(best[1]), told, re.I)       # values are compared in lower case, people read them as written
+                    known = known.group(0) if known else best[1]
                     yield Finding(step.index, "wrong_argument", sure,
-                                  f"{step.label} was called with {val.text}, which never appears before this step. The run knew {best[1]}.",
-                                  [quote(step, val.text)] + ([quote(source, best[1])] if source else []), val.text, best[1])
+                                  f"{step.label} was called with {val.text}, which never appears before this step. The run knew {known}.",
+                                  [quote(step, val.text)] + ([quote(source, known)] if source else []), val.text, known)
                 elif doc is not None and key and re.search(r"(_id|Id|ID|email|number|code|sku|ref)$", key):
                     made = any(w in stems(step.label) for w in ("create", "add", "write", "insert"))
                     if key.lower() == "ref" and stems(step.label) & {stem(w) for w in ("purchase", "order", "pay", "charge", "submit", "place")}:
