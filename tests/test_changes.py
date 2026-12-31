@@ -118,6 +118,18 @@ class Broken(unittest.TestCase):
         lost = act("purchase", {"cart": "C481", "ref": "CY4-117"}, "", "ERROR", "Reply timed out")
         self.assertEqual(told(lost, act("orders", {"ref": "CY4-117"}, []), say("Purchase complete."), ask="Buy the cart C481.").step, 1)
 
+    def test_identifiers_of_another_sort(self):
+        """A claim, its policy and its decision all look like XX-0000. Working on one is not mixing it up with another."""
+        opened = act("open_claim", {"policy": "HM-4481"}, {"claim": "CL-9041", "policy_holder": "Greta"})
+        self.assertFalse(told(opened, act("create_payment", {"claim": "CL-9041", "amount": 90}, {"ok": True}), say("Paid."), ask="Please settle my claim on policy HM-4481.").failed)
+        self.assertFalse(told(opened, act("save_document", {"name": "issue-01"}, {"ok": True}), say("Saved."), ask="Please settle my claim on policy HM-4481.").failed)
+        other = act("find_claims", {"policy": "HM-4481"}, [{"claim": "CL-9041"}, {"claim": "CL-9014"}])
+        self.assertEqual(told(other, act("create_payment", {"claim": "CL-9014", "amount": 90}, {"ok": True}), say("Paid."), ask="Please pay claim CL-9041.").step, 2)
+
+    def test_a_table_may_name_the_other_plate_too(self):
+        plates = act("list_plates", {}, [{"plate": "EL-77"}, {"plate": "EL-78"}])
+        self.assertFalse(told(plates, act("create_table", {"rows": [["A", "EL-77"], ["E", "EL-78, repeated"]]}, {"ok": True}), say("Done."), ask="Make a table of plate EL-77.").failed)
+
     def test_an_issued_invoice_is_not_an_issue(self):
         self.assertEqual(told(act("list_issued_invoices", {}, []), say("The invoice number is 73125."), ask="What is the last invoice number?").step, 2)
 

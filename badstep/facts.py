@@ -177,6 +177,12 @@ def shape(text: str) -> str:
     return re.sub(r"[a-z]+", "a", re.sub(r"\d+", "9", text.lower()))
 
 
+def kin(a: str, b: str) -> bool:
+    """The same sort of identifier. ORD-48231 and ORD-48213 are. A claim CL-90417 and its policy HM-448120 are not."""
+    head = lambda t: re.match(r"[^\d]*", str(t).lower()).group(0)
+    return shape(str(a)) == shape(str(b)) and head(a) == head(b)
+
+
 class Ledger:
     """Values and keyed facts in the order the run saw them."""
 
