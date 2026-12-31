@@ -1,0 +1,21 @@
+[build-system]
+requires = ["setuptools>=61"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "badstep"
+version = "0.1.0"
+description = "Finds the step where an AI agent run went wrong, and proves it with quotes from the recording."
+readme = "README.md"
+requires-python = ">=3.10"
+license = {text = "MIT"}
+dependencies = []
+
+[project.scripts]
+badstep = "badstep.__main__:main"
+
+[tool.setuptools]
+packages = ["badstep"]
+
+[tool.setuptools.package-data]
+badstep = ["page.html"]

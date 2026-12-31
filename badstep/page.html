@@ -1,0 +1,175 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width">
+<title>BadStep</title>
+<style>
+:root{color-scheme:dark;--bg:#14181a;--deep:#0e1113;--line:#2a3235;--ink:#eef2f0;--soft:#9fb0b0;--track:#dfe8e5;--far:#4d5d5f;--red:#ff5b41;--redbg:#2c1a18;--ok:#8fd0bb}
+*{box-sizing:border-box;min-width:0}
+html,body{height:100%}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 "Archivo","Segoe UI Variable Text","Segoe UI",system-ui,sans-serif;display:grid;grid-template-columns:minmax(280px,360px) minmax(0,1fr)}
+button{font:inherit;color:inherit;background:none;border:0;cursor:pointer;text-align:start}
+:focus-visible{outline:2px solid var(--ink);outline-offset:2px}
+aside{background:var(--deep);border-right:1px solid var(--line);display:flex;flex-direction:column;height:100vh;position:sticky;top:0}
+aside header{padding:22px 20px 12px}
+h1{font-size:19px;line-height:1.2;margin:0 0 2px;font-weight:700}
+#sum{color:var(--soft);font-size:14px;margin:0}
+#tabs{display:flex;gap:4px;padding:0 14px 10px}
+#tabs button{padding:9px 12px;border-radius:8px;font-size:14px;color:var(--soft);min-height:40px}
+#tabs button[aria-pressed=true]{background:var(--line);color:var(--ink)}
+#runs{overflow-y:auto;flex:1;padding:0 10px 20px}
+#runs button{display:block;width:100%;padding:11px 12px 9px;border-radius:10px;margin-bottom:2px}
+#runs button:hover{background:#171c1e}
+#runs button[aria-current=true]{background:#20272a}
+#runs b{display:block;font-weight:500;font-size:14.5px;line-height:1.35;overflow:hidden;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical}
+#runs svg{display:block;width:100%;height:22px;margin-top:6px}
+main{padding:clamp(22px,3.4vw,52px);max-width:1180px;width:100%}
+.ask{color:var(--soft);margin:0 0 14px;max-width:75ch;white-space:pre-wrap;overflow-wrap:anywhere}
+h2{font-size:clamp(25px,3vw,38px);line-height:1.12;margin:0 0 8px;font-weight:700;max-width:26em;text-wrap:balance;overflow-wrap:anywhere}
+.meta{color:var(--soft);margin:0;font-size:15px}
+#map{width:100%;display:block;margin:26px 0 8px}
+#map text{font:13px "Archivo","Segoe UI",system-ui,sans-serif;fill:var(--soft)}
+#map .n{fill:var(--bg);font-weight:700;text-anchor:middle}
+#map a{cursor:pointer}
+.proof{display:grid;gap:14px;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));margin:22px 0 0}
+.proof div{border-top:2px solid var(--line);padding-top:10px}
+.proof div.bad{border-color:var(--red)}
+.proof h3,section h3{font-size:14px;color:var(--soft);font-weight:500;margin:0 0 4px}
+.proof p{margin:0;font-size:17px;line-height:1.4;overflow-wrap:anywhere}
+#say{display:flex;flex-wrap:wrap;gap:10px;align-items:center;margin:26px 0 0}
+#say button{padding:10px 18px;border-radius:9px;min-height:44px;background:var(--line);font-weight:600}
+#say button.yes{background:var(--ink);color:var(--bg)}
+#say input{font:inherit;color:inherit;background:var(--deep);border:1px solid var(--line);border-radius:9px;padding:10px 12px;min-height:44px;flex:1 1 260px}
+section{margin-top:40px}
+ol{list-style:none;margin:0;padding:0}
+li{display:grid;grid-template-columns:44px minmax(0,1fr);padding:14px 0;border-top:1px solid var(--line);scroll-margin-top:16px}
+li>span{color:var(--soft);font-variant-numeric:tabular-nums}
+li h4{margin:0 0 4px;font-size:15px;font-weight:600}
+li h4 small{color:var(--soft);font-weight:400;font-size:14px;margin-left:8px}
+li.bad{background:var(--redbg);border-top-color:var(--red);margin-inline:-14px;padding-inline:14px;border-radius:0 0 10px 10px}
+li.bad>span{color:var(--red);font-weight:700}
+pre{margin:6px 0 0;white-space:pre-wrap;overflow-wrap:anywhere;font:13.5px/1.5 ui-monospace,"Cascadia Mono",Consolas,monospace;color:#c8d4d2;max-height:260px;overflow:auto}
+pre i{font-style:normal;color:var(--soft)}
+mark{background:var(--red);color:#1b0d0a;border-radius:3px;padding:0 2px}
+@media(max-width:820px){body{display:block}aside{height:auto;position:static;border:0}#runs{max-height:34vh}main{padding:22px 16px 60px}li{grid-template-columns:32px minmax(0,1fr)}}
+</style>
+</head>
+<body>
+<aside>
+  <header><h1>BadStep</h1><p id="sum"></p></header>
+  <div id="tabs"></div>
+  <nav id="runs" aria-label="Runs"></nav>
+</aside>
+<main id="main" tabindex="-1"></main>
+<script id="data" type="application/json">/*DATA*/</script>
+<script>
+{
+const D = JSON.parse(document.getElementById('data').textContent), runs = D.runs;
+const $ = id => document.getElementById(id), NS = 'http://www.w3.org/2000/svg';
+const el = (t, p = {}, ...kids) => { const e = document.createElement(t); Object.assign(e, p); e.append(...kids); return e; };
+const sv = (t, p = {}, text) => { const e = document.createElementNS(NS, t); for (const k in p) e.setAttribute(k, p[k]); if (text != null) e.textContent = text; return e; };
+const color = n => getComputedStyle(document.documentElement).getPropertyValue(n).trim();
+let tab = 'bad', now = null;
+
+const badAt = r => r.step == null ? -1 : r.steps.findIndex(s => s.i === r.step);
+// The straight track is what a healthy run does. A bad run leaves it at the bad step.
+function rail(svg, r, w, big) {
+  svg.replaceChildren();
+  const n = r.steps.length, bad = badAt(r), pad = big ? 26 : 5, top = big ? 46 : 6, drop = big ? 84 : 10, rad = big ? 13 : 2.6;
+  const twin = big && r.twin ? r.twin.steps : [], cells = Math.max(n, bad + twin.length, 2);
+  const gap = Math.min((w - 2 * pad) / (cells - 1 || 1), big ? 150 : 26), x = k => pad + k * gap, y = k => bad >= 0 && k >= bad ? top + drop : top;
+  const add = (t, p, s) => { const e = sv(t, p, s); svg.append(e); return e; };
+  const wide = big ? 5 : 1.6;
+  if (bad >= 0) {
+    const from = bad ? x(bad - 1) : x(0) - pad * .9, end = big ? x(Math.max(n - 1, bad + twin.length - 1)) : x(n - 1);
+    add('path', {d: `M${from} ${top}H${end}`, stroke: color('--far'), 'stroke-width': wide * .7, fill: 'none', 'stroke-dasharray': big ? '2 9' : '1.5 3', 'stroke-linecap': 'round'});
+    if (bad) add('path', {d: `M${x(0)} ${top}H${from}`, stroke: color('--track'), 'stroke-width': wide, fill: 'none', 'stroke-linecap': 'round'});
+    const mid = (from + x(bad)) / 2;
+    add('path', {d: `M${from} ${top}C${mid} ${top} ${mid} ${top + drop} ${x(bad)} ${top + drop}H${x(n - 1)}`, stroke: color('--red'), 'stroke-width': wide, fill: 'none', 'stroke-linecap': 'round'});
+    if (big && twin.length) {
+      twin.forEach((t, k) => { add('circle', {cx: x(bad + k), cy: top, r: 6, fill: color('--bg'), stroke: color('--ok'), 'stroke-width': 2.5}); });
+      add('text', {x: x(bad), y: top - 20}, `a healthy run did: ${r.twin.good}`.slice(0, Math.max(20, Math.floor((w - x(bad)) / 7))));
+    }
+  } else add('path', {d: `M${x(0)} ${top}H${x(n - 1)}`, stroke: color(big ? '--ok' : '--track'), 'stroke-width': wide, fill: 'none', 'stroke-linecap': 'round'});
+  r.steps.forEach((s, k) => {
+    const hot = k === bad, fill = hot || bad >= 0 && k > bad ? color('--red') : bad < 0 && big ? color('--ok') : color('--track');
+    const c = sv('circle', {cx: x(k), cy: y(k), r: hot ? rad * 1.45 : rad, fill});
+    if (!big) return svg.append(c);
+    const a = sv('a', {tabindex: 0, role: 'link', 'aria-label': `Step ${s.i}, ${s.label}`});
+    a.append(c, sv('text', {x: x(k), y: y(k) + 4.5, class: 'n'}, s.i));
+    const go = () => $('s' + s.i).scrollIntoView({block: 'center', behavior: matchMedia('(prefers-reduced-motion:reduce)').matches ? 'auto' : 'smooth'});
+    a.onclick = go; a.onkeydown = e => { if (e.key === 'Enter') go(); };
+    svg.append(a);
+    if (hot) add('text', {x: Math.min(x(k), w - 8 * s.label.length), y: y(k) + 42, style: `fill:${color('--red')};font-weight:600`}, s.label);
+  });
+  svg.setAttribute('viewBox', `0 0 ${w} ${big ? (bad >= 0 ? top + drop + 54 : top + 30) : 22}`);
+  svg.setAttribute('height', big ? (bad >= 0 ? top + drop + 54 : top + 30) : 22);
+}
+
+function words(pre, text, quotes) {
+  let spots = [];
+  for (const q of quotes) { const at = q ? text.toLowerCase().indexOf(q.toLowerCase()) : -1; if (at >= 0) spots.push([at, at + q.length]); }
+  spots.sort((a, b) => a[0] - b[0]); let at = 0;
+  for (const [a, b] of spots) if (a >= at) { pre.append(text.slice(at, a), el('mark', {textContent: text.slice(a, b)})); at = b; }
+  pre.append(text.slice(at));
+}
+
+function show(r, move) {
+  now = r; list();
+  const m = $('main'); m.replaceChildren();
+  const failed = r.step != null, map = sv('svg', {id: 'map', role: 'img', 'aria-label': failed ? `The run leaves the healthy track at step ${r.step}` : 'The run stays on the track'});
+  m.append(el('p', {className: 'ask', textContent: r.request.length > 420 ? r.request.slice(0, 420) + '…' : r.request}),
+    el('h2', {textContent: failed ? r.why.replace(/(\w)-(?=\w)/g, '$1\u2011') : 'No step has evidence of a failure.'}),
+    el('p', {className: 'meta', textContent: (failed ? `Step ${r.step}, ${r.kind.replaceAll('_', ' ')}, ${Math.round(r.sure * 100)}% sure` : `${r.steps.length} steps`) + ` · ${r.id}`}), map);
+  rail(map, r, map.clientWidth || m.clientWidth - 60, true);
+  if (failed) {
+    const p = el('div', {className: 'proof'});
+    for (const q of r.quotes) p.append(el('div', {className: q.i === r.step ? 'bad' : ''}, el('h3', {textContent: q.i < 0 ? 'The task says' : q.i === r.step ? `Step ${q.i} has` : `Step ${q.i} shows`}), el('p', {textContent: `“${q.t}”`})));
+    m.append(p);
+    if (D.live) m.append(ask(r));
+  }
+  const ol = el('ol');
+  for (const s of r.steps) {
+    const box = el('div', {}, el('h4', {textContent: s.label}, el('small', {textContent: [s.kind.toLowerCase(), s.agent].filter(Boolean).join(', ')})));
+    const qs = r.quotes.filter(q => q.i === s.i).map(q => q.t);
+    for (const [name, text] of [['in', s.args], ['out', s.result], ['said', s.output], ['error', s.error]]) if (text) { const pre = el('pre', {tabIndex: 0}); pre.append(el('i', {textContent: name + '  '})); words(pre, text, qs); box.append(pre); }
+    ol.append(el('li', {id: 's' + s.i, className: s.i === r.step ? 'bad' : ''}, el('span', {textContent: s.i}), box));
+  }
+  m.append(el('section', {}, el('h3', {textContent: 'Every step'}), ol));
+  if (move) { scrollTo(0, 0); m.focus({preventScroll: true}); }
+}
+
+function ask(r) {
+  const row = el('div', {id: 'say'});
+  if (r.answer) { row.append(el('p', {className: 'meta', textContent: r.answer === 'confirmed' ? 'You confirmed this. It is stored next to the run.' : 'You rejected this. The next pass will remember why.'})); return row; }
+  const why = el('input', {id: 'why', placeholder: 'If it is wrong, say why', ariaLabel: 'Why is it wrong'});
+  const send = async right => {
+    if (!right && !why.value.trim()) { why.focus(); return; }
+    const all = row.querySelectorAll('button'); all.forEach(b => b.disabled = true);
+    const got = await fetch('answer', {method: 'POST', headers: {'Content-Type': 'application/json', 'X-BadStep': D.live}, body: JSON.stringify({id: r.id, right, reason: why.value.trim()})}).catch(() => null);
+    if (got && got.ok) { r.answer = right ? 'confirmed' : 'rejected'; row.replaceWith(ask(r)); }
+    else { all.forEach(b => b.disabled = false); if (!row.querySelector('p')) row.append(el('p', {className: 'meta', textContent: 'That was not fully stored. Check the database and press again, nothing is counted twice.'})); }
+  };
+  row.append(el('button', {className: 'yes', textContent: 'Yes, that is the step', onclick: () => send(true)}), why, el('button', {textContent: 'No', onclick: () => send(false)}));
+  return row;
+}
+
+function list() {
+  const nav = $('runs'), at = nav.scrollTop; nav.replaceChildren();
+  for (const r of runs.filter(r => tab === 'all' || (tab === 'bad') === (r.step != null))) {
+    const g = sv('svg', {'aria-hidden': 'true'}), b = el('button', {onclick: () => show(r, true)}, el('b', {textContent: r.request.split('\n')[0].slice(0, 140) || r.id}), g);
+    b.setAttribute('aria-current', r === now); nav.append(b); rail(g, r, g.clientWidth || 300, false);
+  }
+  nav.scrollTop = at;
+  $('tabs').replaceChildren(...[['bad', 'Went wrong'], ['ok', 'Healthy'], ['all', 'All']].map(([k, t]) => { const b = el('button', {textContent: t, onclick: () => { tab = k; const seen = runs.filter(r => k === 'all' || (k === 'bad') === (r.step != null)); if (seen.length && !seen.includes(now)) show(seen[0]); else list(); }}); b.setAttribute('aria-pressed', tab === k); return b; }));
+}
+const bad = runs.filter(r => r.step != null);
+$('sum').textContent = `${bad.length} of ${runs.length} runs went wrong`;
+if (!bad.length) tab = 'all';
+if (runs.length) show(bad[0] || runs[0]); else $('main').append(el('h2', {textContent: 'No runs to show.'}));
+let was = innerWidth; addEventListener('resize', () => { if (innerWidth !== was && now) { was = innerWidth; const m = $('map'); m.removeAttribute('viewBox'); rail(m, now, m.clientWidth, true); list(); } });
+}
+</script>
+</body>
+</html>
