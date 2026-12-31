@@ -155,7 +155,7 @@ function show(r, move) {
 function ask(r) {
   const row = el('div', {id: 'say'});
   if (r.answer) { row.append(el('p', {className: 'meta', textContent: r.answer === 'confirmed' ? 'You confirmed this. It is stored next to the run.' : 'You rejected this. The next pass will remember why.'})); return row; }
-  const why = el('input', {id: 'why', placeholder: 'If it is wrong, say why', ariaLabel: 'Why is it wrong'});
+  const why = el('input', {id: 'why', placeholder: 'If it is wrong, say why', ariaLabel: 'Why is it wrong', spellcheck: false});
   const send = async right => {
     if (!right && !why.value.trim()) { why.focus(); return; }
     const all = row.querySelectorAll('button'); all.forEach(b => b.disabled = true);
