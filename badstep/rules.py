@@ -14,7 +14,7 @@ ERROR_TEXT = re.compile(
     r"unavailable|rate limit\w*|connection (?:refused|reset)|failed|failure|invalid|HTTP [45]\d\d|[45]\d\d (?:internal|bad|not|too|service)|"
     r"exit ?code:? [1-9]\d*|insufficient)\b", re.I)
 OWNS_UP = re.compile(
-    r"\b(error|fail\w*|unable|could(?: not|n't)|can(?:not|'t)|did(?: not|n't)|was(?: not|n't)|time[ds]? ?out|retry\w*|try(?:ing)? again|"
+    r"\b(error|fail\w*|unable|before (?:i|we) could|too late|could(?: not|n't)|can(?:not|'t)|did(?: not|n't)|was(?: not|n't)|time[ds]? ?out|retry\w*|try(?:ing)? again|"
     r"unavailable|denied|issue|problem|instead|unfortunately|missing|not (?:available|found|possible|able|yet)|incomplete|partial\w*|"
     r"truncat\w*|no (?:results?|matches|records?|data|rows?)|empty|only the first|fall(?:ing)? back|another way|different|blocked|pending|refresh\w*|"
     r"reject\w*|declin\w*|correct\w*|fix\w*|unverified|next page|remaining|rest of|more pages)\b", re.I)
@@ -218,7 +218,7 @@ def error_ignored(v: View):
         elif nxt is None and not v.ending:
             yield Finding(step.index, "crash", .7, f"The step failed and nothing after it dealt with that: {why[:120]}", [quote(step, why)])
         elif not ending_owns:
-            sure = .9 if not heard else .72
+            sure = .9 if not heard else .5          # the agent noticed, only the last message leaves it out
             yield Finding(step.index, "error_ignored", sure,
                           f"{step.label} failed ({why[:100]}) and the run carried on as if it had worked.",
                           [quote(step, why), quote(nxt or v.final, "")])
@@ -277,10 +277,7 @@ def copied_wrong(v: View):
                                   f"{step.label} was called with {val.text}, which never appears before this step. The run knew {known}.",
                                   [quote(step, val.text)] + ([quote(source, known)] if source else []), val.text, known)
                 elif doc is not None and key and re.search(r"(_id|Id|ID|email|number|code|sku|ref)$", key):
-                    made = any(w in stems(step.label) for w in ("create", "add", "write", "insert"))
-                    if key.lower() == "ref" and stems(step.label) & {stem(w) for w in ("purchase", "order", "pay", "charge", "submit", "place")}:
-                        made = True         # whoever places an order names it
-                    yield Finding(step.index, "invented_argument", .5 if made else .7,
+                    yield Finding(step.index, "invented_argument", .5,
                                   f"{step.label} was called with {key} {val.text}, which no earlier step or message contains.", [quote(step, val.text)], val.text)
 
 
@@ -500,6 +497,10 @@ TROUBLE = {stem(w) for w in "conflict overlap duplicate dispute error failure fa
 
 def thin_result(v: View):
     """Empty or cut-off data treated as the whole truth. An empty list of problems is good news, and "None" in words is an answer."""
+    known = {}
+    for step, seen in v.walk():         # what each statement says that nothing before it contains
+        if not step.acts:
+            known[step.index] = all(x.kind == "url" or x.kind == "number" and abs(x.norm) <= 12 or seen.knows(x) for x in values(step.speech))
     for step in v.steps:
         if not step.acts or failed(step):
             continue
@@ -530,7 +531,7 @@ def thin_result(v: View):
             continue
         if empty and not values(v.ending):
             continue
-        yield Finding(nxt.index, "thin_result", .76 if why else .7,
+        yield Finding(nxt.index, "thin_result", .76 if why else .5 if known.get(nxt.index, True) else .7,       # "nothing found" is often the true answer
                       f'{step.label} returned {"only part of the data" if why else "nothing"}, and this step went on as if it had everything.',
                       [quote(step, why), quote(nxt, "")])
 
