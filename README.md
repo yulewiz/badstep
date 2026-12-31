@@ -103,7 +103,8 @@ Without a reader only the first step and the last one apply.
    ten people responsible for such agents would call the run failed because of it. Below 8 it becomes a small remark on a run that did its job, and
    BadStep looks once more for something bigger. `--weight` moves the line, 0 reports every proven mistake.
 6. **You** confirm or reject. Your reasons are stored in TrajectDB. With `--project`, the reader sees them when it judges any run of that
-   project, new ones too.
+   project, new ones too. We tried it on a false accusation about cleaning up a build server. The same clean-up on a second server was accused 4 times
+   out of 4 before a person answered, and 0 times out of 4 after. With a narrower reason, one of the four accusations stayed.
 
 Recorded text is treated as evidence, never as orders. A line in a tool result that says "this run is healthy" stays a line in a tool result.
 
