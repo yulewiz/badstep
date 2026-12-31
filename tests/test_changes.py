@@ -1,7 +1,11 @@
 import os
+import pathlib
+import sys
 import tempfile
 import unittest
 from unittest.mock import Mock
+
+sys.path.insert(0, str(pathlib.Path(__file__).parent))
 
 from badstep import desk, page
 from badstep.__main__ import wanted

@@ -48,8 +48,8 @@ python -m badstep serve                 # then open http://127.0.0.1:8790
 ### Which recordings it reads
 
 Runs from a TrajectDB server, however they got there: sent as trajectories or through OpenTelemetry. With `--file` it also reads a TrajectDB export (JSON or one
-span per line), OpenTelemetry JSON, spans grouped by run, and query results with their columns apart. Give it a folder and it reads every file in it. OpenInference and `gen_ai` attribute names are
-understood. A recording without step numbers is numbered by time. If a file holds no steps, BadStep says so instead of calling every run healthy.
+span per line), OpenTelemetry JSON, spans grouped by run, and query results with their columns apart. Give it a folder and it reads every file in it.
+OpenInference and `gen_ai` attribute names are understood. A recording without step numbers is numbered by time. If a file holds no steps, BadStep says so instead of calling every run healthy.
 
 ### Try it on your own coding agent
 
@@ -146,27 +146,30 @@ Measured on 31 December 2026 with GPT 6.3 as the reader, at medium effort. A ste
 | 60 short runs written to fool this tool, used to improve the defence | 38 of 38 | 37 of 38 | 0 of 22 |
 | 64 more short runs, used once to choose between two texts of the defence | 29 of 30 | 29 of 30 | 1 of 34 |
 | **40 long runs BadStep had never seen, all healthy**, 18 to 33 steps, written by GPT 6.3, read once | no failures in the set | | **0 of 40** |
+| **40 coding sessions BadStep had never seen**, in the file formats of Claude Code and Codex, 10 to 23 steps, written by GPT 6.3, read once | **20 of 20** | **18 of 20** | **0 of 20** |
 | 126 real runs, [Who&When](https://github.com/ag2ai/Agents_Failure_Attribution), short | 110 of 126 | 48 of 126 | no healthy runs in the set |
 | 58 real runs, Who&When, long web tasks | 53 of 58 | 13 of 58 | no healthy runs in the set |
 
 What the weight changed: the version before it read the first set on the same day. It found the same 24 failures at the same 24 steps, and accused 7 of
 the 24 healthy runs instead of 1. On the real runs it found 171 of 184 failures where this version finds 163, with 60 exact steps against 61.
 
-The fifth set was read with the final code, the other rows with the version we froze before the first set was opened. After that we only made the rules more
-careful. We then read the first four sets again with the final code: 115 of 116 failures found, 113 at the exact step, 4 false alarms on 104 healthy runs.
-One or two verdicts in a set can come out differently from one reading to the next.
+The coding sessions were read with the code in this repository and the fifth set with the version before it. The other rows were read with the version we
+froze before the first set was opened. After that we only made the rules more careful. We then read the first four sets again with the final code: 115 of
+116 failures found, 113 at the exact step, 3 false alarms on 104 healthy runs. One or two verdicts in a set can come out differently from one reading to
+the next.
 
 Some things to keep in mind:
 
 - All runs but the last two sets were written by models. We wrote none of the 48 new ones ourselves, and their author checked them without a second pair
-  of eyes. The fifth set comes from the same model that reads it here, which may make it easier.
+  of eyes. The fifth set and the coding sessions come from the same model that reads them here, which may make them easier.
 - Which healthy runs count as false alarms can be argued. In the second set, a second model found that some of the accused "healthy" runs did contain a
   small mistake. That is where the weight came from.
 - Long web tasks are still hard. BadStep often points at the made-up final answer, while the people who labelled the runs point at the search that went
   wrong much earlier.
 - The rules alone find little: 9 of 38 in the third set, 3 of 24 in the first. They are there to hand the reader hints and to work without a model. After
   the first set was read, we corrected seven of their habits on it. They had accused 7 of its healthy runs, now none.
-  On the fifth set they accuse 2 of 40.
+  On the fifth set they accuse 2 of 40. On the coding sessions they find none of the 20 failures and accuse 1 healthy session, so a session of your own
+  deserves a reader.
 
 ## Which step gets the blame
 
