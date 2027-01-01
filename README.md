@@ -114,6 +114,16 @@ We rewrote the rule and replayed the accusations. The harmless look-up used to b
 search is now caught 4 times out of 4. Three made-up runs that really break a rule by looking, such as opening a patient record before checking the date of
 birth, are still caught every time. After the fix 57 of 60 verdicts match, and the judge agrees with all 43 decisions.
 
+One judgement as a trace in Future AGI: rules, accusation, quote check, defence, weight.
+
+![A trace in Future AGI with the five parts of one judgement](docs/futureagi-trace.png)
+
+The eval that disagreed with the defence, and the issue Future AGI made of it:
+
+![The eval badstep-defence-right scores one decision 0% and says why](docs/futureagi-eval.jpg)
+
+![The issue: agent incorrectly flags harmless read-only lookups as policy violations](docs/futureagi-issue.jpg)
+
 We also tried a larger rewrite. It looked better on those 60 runs and worse on 64 runs it had not seen, so we threw it away.
 
 ## How it decides
